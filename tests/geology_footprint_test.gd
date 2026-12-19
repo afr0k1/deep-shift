@@ -1,0 +1,36 @@
+extends SceneTree
+# Power enters the back slab through a different, forward tile.
+const Sim=preload("res://game/mine_sim.gd")
+const Save=preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	var sim:=Sim.new()
+	sim.load_mission({"rows":["B.....","W....."],"goal":99,"ore":60,"crystals":10})
+	var plant:=Vector2i(1,0)
+	var support:=Vector2i(2,0)
+	var center:=Vector2i(4,0)
+	var apron:=Vector2i(3,0)
+	var far:=Vector2i(5,0)
+	sim.action_at(plant,"power_station")
+	sim.action_at(support,"support_station")
+	sim.action_at(support,"upgrade")
+	assert(sim.structures[support].powered)
+	assert(sim.single_cell_placement_preview(center,"geological_center").role=="invalid")
+	assert(sim.single_cell_placement_preview(center,"geological_center",Vector2i.LEFT).role=="valid")
+	sim.action_at(center,"geological_center",Vector2i.LEFT)
+	assert(sim.structures[center].powered and sim.geology_apron_owner(apron)==center)
+	sim.action_at(far,"road")
+	assert(sim.roads[far])
+	assert(sim.single_cell_placement_preview(apron,"road").role=="invalid")
+	assert(sim._route(sim.base,apron,false)!=null)
+	var save:=Save.capture("geo-test",sim)
+	assert(save.version==Save.GEOLOGY_FOOTPRINT_VERSION)
+	assert(Save.restore(sim,save) and sim.structures[center].geo_facing==Vector2i.LEFT)
+	var old:=save.duplicate(true)
+	old.version=Save.VERSION
+	assert(not Save.restore(sim,old))
+	var malformed:=save.duplicate(true)
+	malformed.state.structures[center].geo_facing=Vector2i.UP
+	assert(not Save.restore(sim,malformed))
+	print("GEOLOGY_FOOTPRINT_OK: actual apron network, no claimed road, valid legacy/version rejection")
+	quit(0)

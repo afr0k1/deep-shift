@@ -1,0 +1,150 @@
+extends SceneTree
+## The actual Oresome! mine, refinery, construction queue, rendered load and continue UI.
+const Game := preload("res://game/main.tscn")
+const Campaign := preload("res://missions/campaign.gd")
+const Save := preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	call_deferred("_test")
+
+func _test() -> void:
+	var game = Game.instantiate()
+	root.add_child(game)
+	game.completed = Campaign.PLAYABLE.keys()
+	game.menu.mission_selected.emit("m18")
+	game.set_process(false)
+	var support := Vector2i(1,6)
+	var gap := Vector2i(2,8)
+	var refinery := Vector2i(2,9)
+	var rear := refinery+Vector2i.DOWN
+	var center := Vector2i(3,7)
+	var apron := center+Vector2i.RIGHT
+	_act(game,"dig",gap)
+	_tick(game,200)
+	_act(game,"road",gap)
+	assert(game.sim.structures[support].powered)
+	_act(game,"dig",Vector2i(5,8))
+	for c in [Vector2i(2,2),Vector2i(4,2),Vector2i(6,2),Vector2i(8,2),Vector2i(3,4),Vector2i(5,4)]:
+		_act(game,"dig",c)
+	_tick(game,450)
+	_act(game,"upgrade",support)
+	game.hud.select_mode("ore_refinery")
+	assert(game.hud._refinery_orientation_active)
+	assert(game._dock_facing==Vector2i.RIGHT)
+	for rotation in 3: game.hud._dock_heading_button.pressed.emit()
+	assert(game._dock_facing==Vector2i.UP)
+	_act(game,"ore_refinery",refinery)
+	assert(game.sim.structures.get(refinery,{}).get("powered",false))
+	_act(game,"dig",refinery)
+	for goal in [1,2,3]:
+		game.hud._refinery_action.pressed.emit()
+		assert(_until(game,func(): return game.sim.studs == goal,1500),"not enough ore to finish refining: %s" % game.sim.message)
+	var initial_crystals: int = game.sim.crystals
+	var initial_ore: int = game.sim.ore
+	assert(initial_ore < 15 and initial_crystals >= 3, "need fallback; %s ore, %s crystals" % [initial_ore,initial_crystals])
+	game.hud.select_mode("geological_center")
+	game.hud._dock_heading_button.pressed.emit()
+	assert(game._dock_facing==Vector2i.RIGHT)
+	_act(game,"geological_center",center)
+	var site: Dictionary = game.sim.construction_sites.get(center,{})
+	assert(site.get("studs") == 3 and site.get("total") == 6 and site.get("ore") == 0, game.sim.message)
+	assert(site.geo_facing==Vector2i.RIGHT and game.sim.geology_apron_owner(apron)==center)
+	assert(game.sim.single_cell_placement_preview(apron,"road").role=="invalid")
+	game.world.render(game.sim)
+	assert(game.world._geology_sites.has(center))
+	assert(game.sim.studs == 0 and game.sim.crystals == initial_crystals-3)
+	var hand := func(w): return w.state == "supply_deliver" and w.cargo == "stud"
+	assert(_until(game,func(): return game.sim.workers.any(hand),250))
+	game.world.render(game.sim)
+	assert(game.world.miners.any(func(m): return m.has_node("StudCargo") and m.get_node("StudCargo").visible))
+	var checkpoint := Save.capture("m18",game.sim)
+	assert(checkpoint.version==Save.REFINERY_FOOTPRINT_VERSION)
+	var invalid_facing:=checkpoint.duplicate(true)
+	invalid_facing.state.construction_sites[center].geo_facing=Vector2i(1,1)
+	assert(Save._write_data(invalid_facing,"user://bad_site.rrs")==ERR_INVALID_DATA)
+	var overlap:=checkpoint.duplicate(true)
+	overlap.state.roads[apron]=false
+	assert(Save._write_data(overlap,"user://bad_site.rrs")==ERR_INVALID_DATA)
+	var bad := checkpoint.duplicate(true)
+	bad.state.construction_sites[center].studs = 2
+	assert(Save._write_data(bad,"user://bad_site.rrs") == ERR_INVALID_DATA)
+	game.hud.save_requested.emit()
+	assert(Save.read_slot().get("mission_id") == "m18")
+	game.hud.menu_requested.emit()
+	game.menu.continue_requested.emit()
+	assert(game.world.visible and game.sim.workers.any(hand) and game.sim.geology_apron_owner(apron)==center)
+	# Cancel during a delivery: only the reserved cost returns and even a second attempt cannot refund twice.
+	_act(game,"geological_center",apron)
+	assert(game.sim.geology_apron_owner(apron)==apron)
+	assert(not game.sim.construction_sites.has(center) and not game.sim.workers.any(hand))
+	assert(game.sim.studs == 3 and game.sim.crystals == initial_crystals and game.sim.ore == initial_ore)
+	_act(game,"geological_center",center)
+	var handoffs := {}
+	var made_room:=false
+	var smallest_spacing:=INF
+	for frame in 1300:
+		game.sim.advance(1./30.);game._update_fog()
+		game.world.render(game.sim,1./30.);game.construction.render(game.sim)
+		var stationed:Array=[]
+		for i in game.sim.workers.size():
+			var w:Dictionary=game.sim.workers[i]
+			if w.cell==center and game.world._construction_spots.get(center,{}).has(i):
+				stationed.append(i)
+		for i in stationed.size():
+			for j in range(i+1,stationed.size()):
+				var a:Vector3=game.world.miners[stationed[i]].position
+				var b:Vector3=game.world.miners[stationed[j]].position
+				var separation:=Vector2(a.x-b.x,a.z-b.z).length()
+				smallest_spacing=minf(smallest_spacing,separation)
+				assert(separation>=.35,"workers sharing a simulation cell must have distinct physical poses")
+				made_room=true
+		for slot in game.construction._settling.get(center,{}):
+			var record:Dictionary=game.construction._settling[center][slot]
+			if not record.hand:continue
+			var kind: String = "stud" if str(slot).begins_with("Stud") else "crystal"
+			if handoffs.has(kind):continue
+			var unit:Node3D=game.construction._nodes[center].get_node("Delivered/"+str(slot))
+			assert(unit.transform.is_equal_approx(record.from),"actual cargo starts at the last hand transform")
+			handoffs[kind]=true
+			var held:=unit.transform
+			game.construction.render(game.sim)
+			assert(unit.transform.is_equal_approx(held),"no animation advance if simulation clock is paused")
+			if kind=="crystal" and DisplayServer.get_name()!="headless":
+				root.size=Vector2i(1280,720)
+				game.light_rig.render(game.sim,game.world.terrain_revision());game.loose_resources.render(game.sim)
+				var target:=Vector3(center.x,.34,center.y)
+				game.world.cam.position=target+Vector3(1.7,2.1,2.0);game.world.cam.look_at(target);game.world.refresh_cutaway()
+				await process_frame;await RenderingServer.frame_post_draw
+				var args:=OS.get_cmdline_user_args()
+				if args.size()>0 and args[-1].ends_with(".png"):
+					assert(root.get_texture().get_image().save_png(args[-1])==OK)
+		if game.sim.structures.get(center,{}).get("powered",false):break
+	assert(handoffs.has("stud") and handoffs.has("crystal"),"both actual cargo kinds used their real hand poses")
+	assert(made_room,"two real carriers reached the same construction cell")
+	print("CREW_CONSTRUCTION_SPACING_OK min separation ",smallest_spacing," tiles")
+	assert(game.sim.structures.get(center,{}).get("powered",false))
+	assert(not game.construction._settling.has(center))
+	print("CONSTRUCTION_MATERIAL_HANDOFF_OK actual refined studs and crystal placement, same-clock pause and completion")
+	assert(game.sim.studs == 0 and game.sim.ore == initial_ore and game.sim.crystals == initial_crystals-3)
+	assert(game.sim.geology_radius(center) == 4 and not game.sim.finished)
+	game.world.render(game.sim)
+	assert(not game.world._geology_sites.has(center) and game.sim.geology_apron_owner(apron)==center)
+	assert(game.world.buildings[center].node.has_node("SurveyFoundation"))
+	print("GEOLOGY_BLOCK_CONSTRUCTION_OK: refine 3 blocks, reserve both cells, physical delivery, validated save, cancel via apron, rebuild and scan")
+	quit(0)
+
+func _act(game, command: String, cell: Vector2i) -> void:
+	game.hud.select_mode(command)
+	game.world.tile_pressed.emit(cell)
+
+func _tick(game, frames: int) -> void:
+	for i in frames:
+		game.sim.advance(0.05)
+		if i % 6 == 0: game._update_fog()
+	game._update_fog()
+
+func _until(game, predicate: Callable, frames: int) -> bool:
+	for i in frames:
+		if predicate.call(): return true
+		_tick(game,1)
+	return predicate.call()

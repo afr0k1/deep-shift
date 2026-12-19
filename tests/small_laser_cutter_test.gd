@@ -1,0 +1,47 @@
+extends SceneTree
+const Sim = preload("res://game/mine_sim.gd")
+const Save = preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	var sim = Sim.new()
+	var pad := Vector2i(1,1)
+	var support := Vector2i(2,1)
+	var post := Vector2i(3,2)
+	var first := Vector2i(2,2)
+	var second := Vector2i(4,2)
+	sim.load_mission({"rows":["BW.....",".......",".##.##S","...H..."],"goal":99,"ore":11,"crystals":7})
+	sim.action_at(Vector2i(0,1),"power_station")
+	sim.action_at(pad,"teleport_pad")
+	sim.action_at(pad,"vehicle_small_laser_cutter")
+	assert(sim.crystals == 5 and sim.workers[0].state == "idle")
+	sim.action_at(support,"support_station")
+	sim.action_at(pad,"upgrade")
+	sim.action_at(pad,"vehicle_small_laser_cutter")
+	assert(sim.crystals == 4 and sim.workers[0].state == "idle")
+	sim.action_at(support,"train_driver")
+	sim.advance(5.0)
+	sim.action_at(pad,"vehicle_small_laser_cutter")
+	assert(sim.crystals == 1 and sim.workers[0].state == "boarding")
+	var file := "user://small_laser_cutter_test.rrs"
+	assert(Save.write_slot("m-cutter",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
+	sim.advance(3.0)
+	assert(sim.workers[0].vehicle == "small_laser_cutter")
+	sim.request_move(0,post)
+	sim.advance(2.0)
+	sim.action_at(Vector2i(3,3),"dig")
+	sim.advance(2.0)
+	assert(sim.cells[Vector2i(3,3)] == "hard_rock" and sim.workers[0].state == "idle")
+	sim.fog_enabled = true
+	sim.revealed[post] = true
+	assert(not sim.request_crusher_beam(0,first) and sim.crystals == 1)
+	for tile in sim.cells:
+		sim.revealed[tile] = true
+	assert(not sim.request_crusher_beam(0,Vector2i(3,1)) and not sim.request_crusher_beam(0,Vector2i(6,2)))
+	assert(sim.request_crusher_beam(0,first) and sim.crystals == 0 and sim.workers[0].crusher_pulses == 1)
+	assert(Save.write_slot("m-cutter",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
+	assert(sim.request_crusher_beam(0,second) and sim.workers[0].crusher_pulses == 0)
+	assert(not sim.request_crusher_beam(0,Vector2i(5,2)) and sim.cells[Vector2i(5,2)] == "wall")
+	assert(sim.crystals == 0 and sim.blast_count == 0)
+	Save.delete_slot(file)
+	print("PASS: wheeled Small Mobile Cutter, trained paid boarding, no drill, two pulses per crystal and live save")
+	quit()

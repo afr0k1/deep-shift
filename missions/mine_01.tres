@@ -1,0 +1,20 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://missions/mission_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Шахта 01: Первый забой"
+goal = 10
+rows = PackedStringArray(
+"#################",
+"#WW......#C.O...#",
+"#B......OC..C...#",
+"#W.......#C..C..#",
+"#........#..O..C#",
+"#..O.C...#......#",
+"#........#C..O.C#",
+"##C.#C#..#......#",
+"#........#C.O...#",
+"#################"
+)

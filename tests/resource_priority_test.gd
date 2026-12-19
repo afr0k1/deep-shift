@@ -1,0 +1,42 @@
+extends SceneTree
+const Sim = preload("res://game/mine_sim.gd")
+const Save = preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	var sim = Sim.new()
+	var blue := Vector2i(2,0)
+	var brown := Vector2i(5,0)
+	var data := {"rows":["BW...."],"goal":99,"collect_piles":true,
+		"initial_piles":[{"cell":blue,"crystal":2},{"cell":brown,"ore":2}]}
+	sim.load_mission(data)
+	sim.advance(0.1)
+	assert(sim.workers[0].pile_cell == blue)
+	sim.load_mission(data)
+	sim.set_resource_priority("ore")
+	sim.advance(0.1)
+	assert(sim.workers[0].pile_cell == brown)
+	sim.toggle_resource_collection("ore")
+	assert(sim.workers[0].pile_cell == brown)
+	var file := "user://resource_priority_test.rrs"
+	assert(Save.write_slot("m-priority",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
+	assert(sim.resource_priority_info() == {"first":"ore","crystal_enabled":true,"ore_enabled":false})
+	sim.advance(12.0)
+	assert(sim.ore == 1 and sim.crystals == 2 and sim.piles[brown].ore == 1)
+	sim.action_at(brown,"collect")
+	sim.advance(8.0)
+	assert(sim.ore == 2 and sim.crystals == 2 and sim.piles.is_empty())
+	data["starting_vehicle"] = "small_truck"
+	sim.load_mission(data)
+	sim.set_resource_priority("ore")
+	sim.advance(1.05)
+	assert(sim.workers[0].pile_cell == brown)
+	sim.advance(1.0)
+	assert(sim.workers[0].cargo_units.count("ore") == 2 and sim.workers[0].pile_cell == blue)
+	sim.set_auto_collect(false)
+	sim.advance(8.0)
+	assert(sim.ore == 2 and sim.crystals == 0 and sim.piles[blue].crystal == 2)
+	sim.reset_resource_priority()
+	assert(sim.resource_priority_info() == {"first":"map","crystal_enabled":true,"ore_enabled":true})
+	Save.delete_slot(file)
+	print("PASS: cross-cell priority, independent switch, preserved committed loads, manual override and truck chain")
+	quit()

@@ -1,0 +1,51 @@
+extends SceneTree
+const Sim = preload("res://game/mine_sim.gd")
+const Save = preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	var sim = Sim.new()
+	var pad := Vector2i(2,0)
+	var water := Vector2i(3,0)
+	var lava := Vector2i(4,0)
+	var shore := Vector2i(5,0)
+	sim.load_mission({"rows":["B..~L.#","W..####"],"goal":9,"ore":11,"crystals":6,"strict_driver":true})
+	sim.action_at(Vector2i(1,0),"power_station")
+	sim.action_at(pad,"teleport_pad")
+	sim.action_at(Vector2i(1,1),"support_station")
+	sim.action_at(pad,"vehicle_tunnel_scout")
+	assert(sim.crystals == 3 and sim.workers[0].state == "idle")
+	sim.action_at(pad,"upgrade")
+	sim.action_at(pad,"vehicle_tunnel_scout")
+	assert(sim.structures[pad].level == 2 and sim.crystals == 3 and sim.workers[0].state == "idle")
+	sim.action_at(pad,"train_pilot")
+	sim.advance(5.0)
+	assert(sim.workers[0].pilot and not sim.workers[0].get("driver",false))
+	sim.action_at(pad,"vehicle_tunnel_scout")
+	assert(sim.crystals == 0 and sim.workers[0].state == "boarding")
+	var slot := "user://tunnel_scout_test.rrs"
+	assert(Save.write_slot("m-tunnel",sim,slot) == OK and Save.restore(sim,Save.read_slot(slot)))
+	sim.advance(3.0)
+	assert(sim.workers[0].vehicle == "tunnel_scout")
+	sim.fog_enabled = true
+	for cell in sim.cells:
+		if cell != lava:
+			sim.revealed[cell] = true
+	sim.request_move(0,shore)
+	assert(sim.workers[0].state == "idle")
+	sim.revealed[lava] = true
+	sim.request_move(0,Vector2i(6,0))
+	assert(sim.workers[0].state == "idle")
+	sim.request_move(0,shore)
+	sim.advance(0.25)
+	assert(sim.workers[0].cell == water and sim.workers[0].state == "direct_move")
+	assert(Save.write_slot("m-tunnel",sim,slot) == OK and Save.restore(sim,Save.read_slot(slot)))
+	sim.advance(0.17)
+	assert(sim.workers[0].cell == lava and Save.write_slot("m-tunnel",sim,slot) == OK)
+	sim.advance(2.0)
+	assert(sim.workers[0].cell == shore and sim.workers[0].state == "idle")
+	sim.action_at(Vector2i(6,0),"dig")
+	sim.advance(4.0)
+	assert(sim.cells[Vector2i(6,0)] == "wall")
+	Save.delete_slot(slot)
+	print("PASS: physical Pilot and Tunnel Scout, wet/lava flight, fog and walls, mid-flight saves and no mining")
+	quit()

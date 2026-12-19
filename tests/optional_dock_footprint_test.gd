@@ -1,0 +1,48 @@
+extends SceneTree
+const Sim=preload("res://game/mine_sim.gd")
+const Save=preload("res://game/mission_save.gd")
+const Campaign=preload("res://missions/campaign.gd")
+const DOCK:=Vector2i(9,8)
+const LAND:=Vector2i(8,8)
+const WET:=Vector2i(10,8)
+func _initialize()->void:
+	var sim:=Sim.new()
+	var mission:Dictionary=Campaign.PLAYABLE.m19.duplicate(true)
+	mission.docks_footprint_enabled=false
+	sim.load_mission(mission)
+	assert(not sim.docks_footprint_enabled)
+	var stock:=Vector2i(sim.ore,sim.crystals)
+	assert(not sim.preview_dock_footprint(DOCK,Vector2i.UP).valid)
+	assert(sim.preview_dock_footprint(DOCK,Vector2i.RIGHT).valid)
+	assert(sim.request_oriented_dock(DOCK,Vector2i.RIGHT))
+	assert(sim._is_dock_approach(LAND) and sim._dock_berth_owner(WET)==DOCK)
+	assert(sim._dock_water(Vector2i(11,8))==Sim.NONE)
+	var snapshot:=Save.capture("m19",sim)
+	assert(snapshot.version==Save.OPTIONAL_DOCK_VERSION and Save.restore(sim,snapshot))
+	var bad:=snapshot.duplicate(true)
+	bad.version=Save.VERSION
+	assert(not Save.restore(sim,bad))
+	bad=snapshot.duplicate(true)
+	bad.state.construction_sites[DOCK].dock_facing=Vector2i.UP
+	assert(not Save.restore(sim,bad))
+	bad=snapshot.duplicate(true)
+	bad.state.roads.erase(LAND)
+	assert(not Save.restore(sim,bad))
+	bad=snapshot.duplicate(true)
+	bad.state.workers[0].cell=Vector2i(9,7)
+	bad.state.workers[0].pos=Vector2(9,7)
+	bad.state.workers[0].path=[DOCK]
+	assert(not Save.restore(sim,bad))
+	sim.action_at(DOCK,"docks")
+	assert(not sim.construction_sites.has(DOCK) and not sim._is_dock_approach(LAND) and sim._dock_berth_owner(WET)==Sim.NONE)
+	assert(Vector2i(sim.ore,sim.crystals)==stock)
+	assert(sim.request_oriented_dock(DOCK,Vector2i.RIGHT))
+	for _i in 2200:
+		sim.advance(.05)
+		if sim.structures.has(DOCK) and sim.workers.all(func(w):return w.cell!=DOCK):break
+	assert(sim.structures[DOCK].powered and sim.workers.all(func(w):return w.cell!=DOCK))
+	assert(not sim._touches_power_network(Vector2i(9,7)))
+	assert(sim._route(DOCK,sim.base,false).front()==LAND)
+	assert(Save.restore(sim,Save.capture("m19",sim)))
+	print("OPTIONAL_DOCK_FOOTPRINT_OK: v39 scoped to optional quay, staged cancel/refund, unique berth and front power/walk, malformed road/orientation/path rejected")
+	quit()

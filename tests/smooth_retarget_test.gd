@@ -1,0 +1,35 @@
+extends SceneTree
+const Sim := preload("res://game/mine_sim.gd")
+const Save := preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	var sim := Sim.new()
+	sim.load_mission({"rows":["........","BW..#...","........"],"goal":99})
+	var start := Vector2i(1,1)
+	var next := Vector2i(2,1)
+	var first := Vector2i(3,1)
+	var revised := Vector2i(1,2)
+	sim.request_move(0,first)
+	sim.advance(.17)
+	var foot: Vector2 = sim.workers[0].pos
+	assert(sim.workers[0].cell == start and foot.x > start.x and foot.x < next.x and foot.y == start.y)
+	sim.request_move(0,Vector2i(4,1))
+	assert(sim.workers[0].pos == foot and sim.workers[0].target == first, "rejected command doesn't reset or hijack the current route")
+	sim.request_move(0,revised)
+	assert(sim.workers[0].pos == foot and sim.workers[0].target == revised)
+	assert(sim.workers[0].path.front() == next, "finish the cardinal edge, not a diagonal into the corner")
+	var file := "user://smooth_retarget.rrs"
+	assert(Save.write_slot("m01",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
+	assert(sim.workers[0].pos == foot and sim.workers[0].path.front() == next)
+	sim.advance(5.0)
+	assert(sim.workers[0].cell == revised and sim.workers[0].state == "idle")
+	sim.request_move(0,start)
+	sim.advance(.17)
+	foot = sim.workers[0].pos
+	sim.request_move(0,revised)
+	assert(sim.workers[0].pos == foot and sim.workers[0].path == [revised])
+	sim.advance(2.0)
+	assert(sim.workers[0].cell == revised and sim.workers[0].state == "idle")
+	Save.delete_slot(file)
+	print("SMOOTH_RETARGET_OK: no snap, no corner cut, survives a genuine save")
+	quit(0)

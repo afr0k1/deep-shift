@@ -1,0 +1,57 @@
+extends SceneTree
+const Sim = preload("res://game/mine_sim.gd")
+const Save = preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	var sim = Sim.new()
+	var super_pad := Vector2i(3,1)
+	var support := Vector2i(2,1)
+	var post := Vector2i(3,2)
+	var hard := Vector2i(3,3)
+	var first := Vector2i(2,2)
+	sim.load_mission({"rows":["BW.....",".......",".##.##S","...H..."],"goal":99,"ore":36,"crystals":10})
+	sim.action_at(Vector2i(0,1),"power_station")
+	sim.action_at(Vector2i(1,1),"teleport_pad")
+	sim.action_at(support,"support_station")
+	sim.action_at(support,"upgrade")
+	sim.action_at(super_pad,"super_teleport")
+	sim.action_at(super_pad,"vehicle_large_laser_cutter")
+	assert(sim.crystals == 5 and sim.workers[0].state == "idle")
+	sim.action_at(super_pad,"upgrade")
+	sim.action_at(super_pad,"vehicle_large_laser_cutter")
+	assert(sim.structures[super_pad].level == 2 and sim.crystals == 5 and sim.workers[0].state == "idle")
+	sim.action_at(support,"train_driver")
+	sim.advance(5.0)
+	sim.action_at(super_pad,"vehicle_large_laser_cutter")
+	assert(sim.workers[0].state == "boarding" and sim.crystals == 1 and sim.ore == 0)
+	var file := "user://large_laser_cutter_test.rrs"
+	assert(Save.write_slot("m-large-cutter",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
+	sim.advance(3.0)
+	assert(sim.workers[0].vehicle == "large_laser_cutter")
+	sim.request_move(0,post)
+	sim.advance(2.0)
+	sim.action_at(hard,"dig")
+	sim.advance(0.35)
+	assert(sim.cells[hard] == "hard_rock" and sim.workers[0].state == "idle")
+	sim.fog_enabled = true
+	sim.revealed[post] = true
+	assert(not sim.request_crusher_beam(0,first))
+	assert(sim.cells[first] == "wall" and sim.crystals == 1)
+	for tile in sim.cells:
+		sim.revealed[tile] = true
+	sim.request_crusher_beam(0,Vector2i(1,2))
+	sim.request_crusher_beam(0,Vector2i(6,2))
+	assert(sim.crystals == 1 and not sim.workers[0].has("crusher_pulses"))
+	assert(sim.request_crusher_beam(0,first))
+	assert(sim.crystals == 0 and sim.workers[0].crusher_pulses == 3 and sim.cells[first] == "floor")
+	assert(Save.write_slot("m-large-cutter",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
+	for wall in [Vector2i(1,2),Vector2i(4,2),Vector2i(5,2)]:
+		sim.request_crusher_beam(0,wall)
+		assert(sim.cells[wall] == "floor")
+	assert(sim.workers[0].crusher_pulses == 0 and sim.crystals == 0 and sim.blast_count == 0)
+	sim.cells[Vector2i(4,2)] = "wall"
+	sim.request_crusher_beam(0,Vector2i(4,2))
+	assert(sim.cells[Vector2i(4,2)] == "wall")
+	Save.delete_slot(file)
+	print("PASS: Large Cutter prerequisites, no mechanical drill, revealed mining pulses and saved 4-use charge")
+	quit()

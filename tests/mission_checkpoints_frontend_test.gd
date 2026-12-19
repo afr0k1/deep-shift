@@ -1,0 +1,48 @@
+extends SceneTree
+
+const Game := preload("res://game/main.tscn")
+const Save := preload("res://game/mission_save.gd")
+
+func _initialize() -> void:
+	call_deferred("_test")
+
+func _test() -> void:
+	var game := Game.instantiate()
+	root.add_child(game)
+	await process_frame
+	game.set_process(false)
+	game.completed = ["m01"]
+	game.menu.mission_selected.emit("m01")
+	var wall := Vector2i(4,4)
+	game.hud.select_mode("dig")
+	game.world.tile_pressed.emit(wall)
+	game.sim.advance(0.25)
+	assert(game.sim.queued.has(wall) and Save.write_slot("m01",game.sim) == OK)
+	game.hud.menu_requested.emit()
+	game.menu.mission_selected.emit("m02")
+	assert(game.current_id == "m02" and game.sim.width != int(Save.read_slot().state.width))
+	game.hud.save_requested.emit()
+	assert(Save.read_slot().mission_id == "m02" and Save.read_checkpoint("m01").state.queued.has(wall))
+	game.hud.menu_requested.emit()
+	game.menu._list("mission")
+	game.menu._rows[0].pressed.emit()
+	var panel: Control = game.menu._brief.get_child(0)
+	assert(game.menu._rows[0].text.contains("Сохранено") and game.menu._rows[1].text.contains("Сохранено"))
+	assert(panel.get_child(4).text == "Начать заново" and panel.get_child(5).text == "Продолжить")
+	panel.get_child(5).pressed.emit()
+	assert(game.current_id == "m01" and game.sim.queued.has(wall))
+	assert(Save.read_slot().mission_id == "m02", "opening an earlier checkpoint does not overwrite the latest slot")
+	game.hud.menu_requested.emit()
+	game.menu._continue_button.pressed.emit()
+	assert(game.current_id == "m02")
+	game.hud.menu_requested.emit()
+	game.menu._list("mission")
+	game.menu._rows[0].pressed.emit()
+	panel = game.menu._brief.get_child(0)
+	panel.get_child(4).pressed.emit()
+	assert(game.current_id == "m01" and game.sim.queued.is_empty())
+	assert(Save.read_checkpoint("m01").state.queued.has(wall), "starting a new attempt preserves the older save until an explicit save")
+	game.hud.save_requested.emit()
+	assert(Save.read_slot().mission_id == "m01" and Save.read_checkpoint("m02").mission_id == "m02")
+	print("MISSION_CHECKPOINTS_FRONTEND_OK: two missions preserved, explicit new attempt and legacy latest")
+	quit(0)
