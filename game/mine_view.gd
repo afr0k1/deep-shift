@@ -3087,6 +3087,10 @@ func render(sim, frame_delta: float = -1.0):
 			var offset := smooth-Vector2(walk_cell)
 			# Feet/vehicle tires rise onto the slab rather than sinking into it.
 			p.y=.087*(1.0-smoothstep(.35,.48,maxf(absf(offset.x),absf(offset.y))))
+		# The front landing deck is above the floor; keep the presentation
+		# out of the store housing without moving the logical worker tile.
+		if _depot_pickup_active(sim,worker) and worker.vehicle.is_empty():
+			p += Vector3(0,.255,.37)
 		var nominal:=p
 		var work_spot:Dictionary=construction_spots.get(i,{})
 		if not work_spot.is_empty():
@@ -3172,6 +3176,12 @@ func render(sim, frame_delta: float = -1.0):
 		_clear_rockfall_reaction(suit)
 		var foot_swing := _miner_walk.pose(suit,0.0 if animation_paused else horizontal.length(),0.0 if animation_paused else frame_dt,not driver)
 		var manual_reach:=_manual_drop_reach(i,worker,animation_time)
+		var fetching := not driver and miner.visible and _depot_pickup_active(sim,worker)
+		if fetching:
+			# The open front of the current Tool Store faces +Z.
+			miner.rotation.y = PI
+			var pickup := float(worker.progress)
+			manual_reach = maxf(manual_reach,.82*smoothstep(0.0,.38,pickup)*(1.0-smoothstep(.55,1.0,pickup)))
 		if not driver and worker.state == "blasting" and worker.path.is_empty() and _revealed(sim,worker.target):
 			var to_wall := Vector2(worker.target)-smooth
 			if to_wall.length_squared()>.01:
@@ -3287,7 +3297,7 @@ func render(sim, frame_delta: float = -1.0):
 		_sync_engineer(miner,suit,worker,driver)
 		_sync_miner_hand(suit,worker,driver,i == selected_miner,sim,drill_phase,work_pose.ready)
 		_sync_worker_cargo(i,worker)
-		var free_gait := not driver and panic<=.001 and slipping<=.001 and float(work_pose.reach) < .07 and float(suit.get_meta("walk_weight",0.0)) > .013 and _walk_hands_free(miner,suit,worker)
+		var free_gait := not driver and panic<=.001 and slipping<=.001 and float(work_pose.reach) < .07 and not fetching and float(suit.get_meta("walk_weight",0.0)) > .013 and _walk_hands_free(miner,suit,worker)
 		if free_gait:
 			_miner_walk.swing_arms(suit,foot_swing)
 		if not driver:
@@ -3978,6 +3988,10 @@ func _anchor_repair(suit:Node3D,worker:Dictionary,active:bool)->void:
 	# Wrench stays in the real C grip; its jaw points at the service bolt.
 	tool.global_transform=Transform3D(Basis(x,y,z).scaled(Vector3.ONE*1.18),hand)
 
+func _depot_pickup_active(sim,worker:Dictionary)->bool:
+	return (worker.state=="fetching_tool" and worker.cell==sim.base and worker.target==sim.base
+		and worker.path.is_empty() and float(worker.get("stun",0.0))<=0.0 and _revealed(sim,sim.base))
+
 func _sync_miner_hand(suit: Node3D, worker: Dictionary, in_vehicle: bool, selected: bool, sim, drill_phase: float = 0.0, readiness: float = 1.0) -> void:
 	if in_vehicle:
 		return
@@ -3986,9 +4000,13 @@ func _sync_miner_hand(suit: Node3D, worker: Dictionary, in_vehicle: bool, select
 	var grip := arm.get_node_or_null("GripRight") as Node3D
 	if grip == null: return
 	var current := ""
+	var pickup := _depot_pickup_active(sim,worker)
+	var pickup_progress := float(worker.progress) if pickup else 0.0
 	var job_active: bool = worker.state in ["digging","reinforcing"] and worker.path.is_empty()
 	if job_active and worker.get("cargo","").is_empty():
 		current = "hammer" if worker.state == "reinforcing" else ("shovel" if sim.cells.get(worker.target,"") == "rubble" else "drill")
+	elif pickup and pickup_progress >= .42:
+		current = str(worker.get("tool_pending",""))
 	elif selected and worker.state == "idle" and worker.get("cargo","").is_empty():
 		var inventory: Array = worker.get("tools",[])
 		if not inventory.is_empty(): current = str(inventory.back())
@@ -4000,7 +4018,14 @@ func _sync_miner_hand(suit: Node3D, worker: Dictionary, in_vehicle: bool, select
 			if mesh != null: grip.add_child(mesh)
 		if mesh != null:
 			mesh.visible = current == tool
-	if not current.is_empty():
+	if pickup:
+		var reach := smoothstep(0.0,.43,pickup_progress)
+		var lift := smoothstep(.47,1.0,pickup_progress)
+		arm.rotation.x = lerpf(lerpf(-.22,-.93,reach),-.43,lift)
+		arm.rotation.z = -.16*reach*(1.0-lift)
+		var second := suit.get_node_or_null("ArmLeft") as Node3D
+		if second!=null:second.rotation.x = -.35*reach*(1.0-lift)
+	elif not current.is_empty():
 		var stroke := -0.43
 		if job_active:
 			stroke = -0.85 - MinerDrillFX.strike_force(drill_phase)*.15 if current == "drill" \
