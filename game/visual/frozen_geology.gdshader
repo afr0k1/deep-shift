@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
-// 0: ground, 1: tall rock, 2: fractured ice rubble.
+// 0: ground, 1: tall rock, 2: fractured ice rubble, 3: friable ice-bound rock, 4: mineral host.
 uniform int layer = 0;
 uniform sampler2D strata : repeat_enable, filter_linear_mipmap;
 varying vec3 surface_world;
@@ -32,6 +32,18 @@ void fragment() {
 		ALBEDO *= .93+.13*dust.a;
 		ROUGHNESS = 1.;
 		SPECULAR = 0.;
+	} else if (layer==4) {
+		// Dark slate remains visible underneath patchy frost on the upper
+		// broken planes. This material is never bound to the mineral itself.
+		vec2 domain=vec2(dot(p.xz,vec2(.55,-.67)),p.y*.71+p.x*.18);
+		vec4 grain=texture(strata,domain+vec2(.18,.62));
+		float cap=smoothstep(.22,.88,normal.y)*smoothstep(.24,.77,grain.a*.65+grain.r*.35);
+		vec3 bed=mix(rgb,palette(vec3(.18,.22,.29)),.60);
+		float foot=mix(.63,1.04,smoothstep(.04,.77,p.y));
+		vec3 frost=palette(vec3(.56,.64,.71));
+		ALBEDO=mix(bed*foot,frost,.07+.40*cap)*(.73+.38*grain.r);
+		ROUGHNESS=.88+.08*cap;
+		SPECULAR=.12;
 	} else if (layer==2) {
 		// Freeze the exposed fracture faces, not the crevices and grit.
 		// The wall's altitude shading would bury the whole low pile in shadow.
@@ -47,6 +59,20 @@ void fragment() {
 		ALBEDO = mix(rubble,white_frost,face*lifted*(.30+.24*grain));
 		ROUGHNESS = mix(.94,.78,face*lifted);
 		SPECULAR = .17;
+	} else if (layer==3) {
+		// Exposed weaker bed: broad chalky ice lenses parted by slate,
+		// not a glowing target, mineral crystals or a surface over the fog.
+		vec2 domain=vec2(dot(p.xz,vec2(.78,-.63)),dot(p.xz,vec2(.63,.78)));
+		float grain=texture(strata,domain*.56+vec2(p.y*.35,-p.y*.48)).r;
+		float tilt=domain.x*.81+domain.y*.35+p.y*.92+(grain-.5)*.49;
+		float lens=abs(fract(tilt)-.5);
+		float edge=max(fwidth(tilt)*.62,.032);
+		float parting=smoothstep(.04-edge,.135+edge,lens);
+		vec3 bed=mix(palette(vec3(.44,.55,.57)),palette(vec3(.76,.83,.80)),grain);
+		vec3 cleft=palette(vec3(.24,.34,.39));
+		ALBEDO=mix(cleft,bed,parting)*mix(.79,1.04,smoothstep(.0,.63,p.y));
+		ROUGHNESS=.94;
+		SPECULAR=.12;
 	} else {
 		vec3 w = pow(abs(normal),vec3(5.));
 		w /= max(w.x+w.y+w.z,.001);

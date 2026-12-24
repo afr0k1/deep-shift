@@ -1,0 +1,7 @@
+# Park the machine, not just its grid coordinate
+
+Reference: the [original Windows field sequence, 44:40](https://youtu.be/2jQ93-cdJeY?t=2680) shows expedition machinery working in a cave. It is not a measurement of an exact turn or an isolated engine recording. Our bug was independently measurable by comparing the chassis basis on either side of one frame: Digger, Granite Grinder and Chrome Crusher, all stationary, snapped from east to north on dismount.
+
+Save an optional whole-degree heading for these three proven rigs. Retain the mounted heading when a miner walks up from the side to board; do not turn an inert machine towards the incoming pedestrian. Saving and reopening before the first drive keeps this pose. Starting a real new drive releases that parked heading and uses normal steering. This change does not add engine noise, speed or vehicle classes. Historic slots without the field still load; unsupported rigs, out-of-range and non-integer headings are rejected.
+
+In T07, move each machine through the appropriate drilled face and dismount. A later Crusher driver walks in from another angle, boards, saves, resumes, drives north and returns the rig to the exit; the crystal is physically delivered to win. Earlier candidate A/B actual audio samples over the 46-s measured interval were identical. The initial customer-facing clip only demonstrates dismount, not reboarding after Continue. See `tests/t07_classic_frontend_test.gd`.

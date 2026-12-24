@@ -9,6 +9,7 @@ uniform float capture_time = -1.0;
 uniform float flow_speed : hint_range(0.0,2.0) = 0.21;
 uniform float time_offset = 0.0;
 uniform sampler2D strata : repeat_enable, filter_linear_mipmap;
+uniform sampler2D raft_data : repeat_enable, filter_linear_mipmap;
 varying vec2 world_xz;
 varying vec2 tile_xz;
 
@@ -46,22 +47,30 @@ void fragment() {
 		min(mix(1.,.5-tile_xz.y,shore.z),mix(1.,tile_xz.x+.5,shore.w)));
 	float bank_silt = texture(strata,world_xz*.91+vec2(.14,.37)).r - .50;
 	float bank = 1.-smoothstep(.007,.124,bank_distance+bank_silt*.119);
-	float d = .66*broad.r+.32*blocks.a+.09*blocks.r;
-	float raft = smoothstep(.49,.65,d+bank*.29);
+	// Broken sheets hold their shape while the hotter material leaks between
+	// them. Coordinates are shared across adjacent cells, and the irregular
+	// seeded field is baked: no Voronoi neighbourhood loop on the game GPU.
+	vec2 plate_uv = mat2(vec2(.95,.31),vec2(-.31,.95)) *
+		(crust*vec2(.31,.22)) + vec2(.37,.13);
+	vec4 plate = texture(raft_data,plate_uv);
 	float vent = smoothstep(.40,.69,.64*pale.r+.25*ropes.r+.18*pale.a);
 	float skin = smoothstep(.42,.74,.71*ropes.a+.29*twigs.r);
 	float wire = (1.-smoothstep(.026,.12,abs(ropes.r-.465)))*smoothstep(.34,.69,twigs.a);
-	float splitting = smoothstep(.51,.68,twigs.r)*smoothstep(.42,.66,pale.a);
-	float cracks = (.20*wire + .48*splitting)*(1.-bank) * smoothstep(.43,.62,d)*(1.-smoothstep(.65,.78,d));
-	float heat = clamp((1.-raft) * (.49 + .29*vent + .18*skin + .14*wire) + cracks,0.,1.);
+	float edge_width = .115 + .12*vent + .04*blocks.a;
+	float aa = clamp(fwidth(plate.r)*.7,.012,.08);
+	float gap = 1.-smoothstep(edge_width-aa,edge_width+.105+aa,plate.r);
+	float lip = 1.-smoothstep(edge_width+.09,edge_width+.27+aa,plate.r);
+	float vein = (1.-smoothstep(.035,.13+aa,plate.g)) *
+		smoothstep(.49,.78,plate.b)*smoothstep(.31,.67,turn.a);
+	float heat = clamp(gap*(.40+.39*vent+.13*skin+.06*wire) + vein*.30,0.,1.);
 	heat *= 1.-.94*bank;
-	vec3 ash = mix(vec3(.021,.017,.016),vec3(.143,.086,.055),.68*grain.r+.32*blocks.r);
-	ash = mix(ash,vec3(.194,.098,.061),smoothstep(.28,.65,heat)*.77);
-	vec3 magma = mix(vec3(.34,.022,.004),vec3(.95,.12,.004),smoothstep(.14,.62,heat));
-	magma = mix(magma,vec3(1.,.47,.038),smoothstep(.58,.88,heat));
-	magma = mix(magma,vec3(1.,.87,.49),smoothstep(.87,1.,heat));
-	ALBEDO = ash + magma*heat*.125;
-	EMISSION = magma*pow(heat,1.20)*(1.02+.18*vent);
+	vec3 ash = mix(vec3(.060,.044,.035),vec3(.20,.125,.073),
+		clamp(.38*grain.r+.32*plate.b+.30*plate.a,0.,1.));
+	ash = mix(ash,vec3(.245,.128,.061),lip*.46*(1.-bank));
+	vec3 magma = mix(vec3(.43,.066,.012),vec3(.98,.26,.026),smoothstep(.10,.60,heat));
+	magma = mix(magma,vec3(1.,.64,.15),smoothstep(.54,.91,heat));
+	ALBEDO = ash + magma*heat*.11;
+	EMISSION = magma*pow(heat,1.30)*(.87+.16*vent);
 	ROUGHNESS = mix(.91,.67,heat);
 	SPECULAR = .12;
 	vec2 slopes = (grain.gb-.5)*mix(.40,.085,heat)+ (ropes.gb-.5)*heat*.10;

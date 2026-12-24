@@ -101,3 +101,16 @@ The [Windows original file tree](https://kb.rockraidersunited.com/LEGO_Rock_Raid
 `road_stamp.wav` combines the existing credited CC0 derivatives `rock_monster_step` (stone), `wall_release` (fractured rock) and `truck_dump` (metal/load). Source credits above apply. A single physical contact produces a low thud, breaking masonry and short metallic rattle, with bounded gain and silent endpoints; no new commercial game audio or oscillator. Reproduce in `tools/build_road_stamp.py`. The real simulation emits it only at pavement failure.
 
 The original PC file inventory lists separate `chuck.wav` and `land.wav` under Minifigure. The modern T08 toss uses new mixes from already credited CC0 `rock_monster_step`, `boot_rubble_1/2` and `wall_release` (see sources above). Reproduce with `tools/build_miner_toss_audio.py`. Short shuffling shove at actual contact, heavier low thud and small grit at the 0.60 s visual ground contact; no new source recordings or extracted retail sounds. Timing here is authored, and position follows contact and landing cells respectively. Pause does not advance the landing cue; Continue does not replay the transient.
+
+### Frost and broken ice contacts
+In the original Windows [Ice Spy at 01:16–01:20](https://www.twitch.tv/videos/893224874?t=0h1m16s), a raider walks across lightly speckled blue ground towards another raider; the retail footstep timbre was not isolated or measured.
+
+The cold-ground and ice-rubble footsteps are new interpretations for this remaster,
+not recordings from the original game. Three distinct footfalls per surface:
+
+- Cold ground: [Footsteps on snow (clean), xkeril](https://freesound.org/people/xkeril/sounds/611277/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); [public HQ preview](https://cdn.freesound.org/previews/611/611277_13504080-hq.mp3), save as `611277.mp3`.
+- Broken ice: [Footsteps on crunchy ice on sidewalk - MP3, OBXJohn](https://freesound.org/people/OBXJohn/sounds/416939/), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); [public HQ preview](https://cdn.freesound.org/previews/416/416939_3719168-hq.mp3), save as `416939.mp3`.
+
+To rebuild from these two files: `python3 tools/build_frost_steps.py /path/to/previews`.
+The script verifies source SHA-256, crops separate recorded contacts, filters and
+fades the edges before writing six short mono PCM WAVs. No sustained or synthetic tones added.

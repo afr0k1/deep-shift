@@ -507,3 +507,7 @@ The [original Windows manual, p.41](https://www.bestoldgames.net/download/games/
 ### Picking up a hand tool
 
 The [original Windows manual, p.27](https://brickshelf.com/gallery/AlphaPrime/RockRaiders/rock_raiders_pc_manual.pdf#page=27) requires a Tool Store and has the selected miner physically collect each tool. The authored handoff pose activates only at the actual Tool Store after arrival, uses the current work fraction and places the requested model in the actual C-grip. It is not a second inventory entry; ownership changes at the pre-existing completion point. The pose resumes from its exact progress after loading and is absent on the approach and after the task. No pickup timing, route, or training requirement is changed.
+
+### Powered roads beside encroaching lava
+
+The [original Windows manual, p.41](https://brickshelf.com/gallery/AlphaPrime/RockRaiders/rock_raiders_pc_manual.pdf#page=41) describes Power Paths protecting the ground against lava. The remaster's existing finite protection is unchanged: around an actively eroding tile, the ordinary rock has widening fissures and a paved tile now shows directional heating/scorch on the exposed side of its own deck. The active deck's blue conductor dims near that edge, while untouched decks retain their normal material. Both presentations follow live erosion progress, freeze with pause and resume from saved progress. Destruction, connections, costs and the tested M22 timing are unchanged. The paint/heat effect is authored, not the original texture.

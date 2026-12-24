@@ -36,7 +36,7 @@ func _test()->void:
 	AudioServer.add_bus()
 	var monitor:=AudioServer.get_bus_count()-1
 	AudioServer.set_bus_name(monitor,"Engine QA")
-	AudioServer.set_bus_send(monitor,game.SFX_BUS)
+	AudioServer.set_bus_send(monitor,game.MACHINE_BUS)
 	for slot in game._engine_loop_slots[CUE]:slot.voice.bus=&"Engine QA"
 	AudioServer.add_bus_effect(monitor,capture)
 	await process_frame

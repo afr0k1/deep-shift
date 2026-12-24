@@ -49,6 +49,17 @@ func _test() -> void:
 		if foot != 0:
 			assert(walk.take_contact(suit).is_finite() and not walk.take_contact(suit).is_finite())
 
+	# A resumed stride crosses on its first movement tick after a stop. Its
+	# contact is distance-driven even while the visual blend weight is small.
+	for hz in [5,30,60,120]:
+		suit.set_meta("walk_phase",PI*.5-.05)
+		suit.set_meta("walk_weight",0.0)
+		suit.set_meta("since_walk_step",1.0)
+		walk.pose(suit,.02,1.0/hz,true)
+		assert(walk.take_contact(suit).is_finite())
+		walk.pose(suit,0.0,1.0/hz,true)
+		assert(not walk.take_contact(suit).is_finite())
+
 	var worker: Dictionary = s.workers[0]
 	worker.cell=Vector2i(8,1)
 	worker.pos=Vector2(worker.cell)

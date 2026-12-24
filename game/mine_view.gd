@@ -14,6 +14,7 @@ signal grinder_footfall(index:int,cell:Vector2i)
 signal pile_command(cell: Vector2i)
 signal ground_command(cell: Vector2i)
 
+const ShovelStroke := preload("res://game/visual/shovel_stroke.gd")
 const ClassicCrystal := preload("res://game/visual/classic_energy_crystal_art.gd")
 const PcTempo := preload("res://game/pc_tempo.gd")
 const DRIVEABLE := ["small_digger","granite_grinder","small_truck","rapid_rider","hover_scout","tunnel_scout","loader_dozer","cargo_carrier","chrome_crusher","small_laser_cutter","large_laser_cutter"]
@@ -44,6 +45,7 @@ const FROZEN_GEOLOGY := preload("res://game/visual/frozen_geology.gdshader")
 const UNKNOWN_STRATA := preload("res://game/visual/cave_stone.png")
 const DISCOVERY_FLOORS := ["floor","rubble","base"]
 const DISCOVERY_LIFETIME := 1.30
+const DISCOVERY_ROCK := preload("res://game/visual/discovery_rock.gdshader")
 const MOLTEN_LAVA_SHADER := preload("res://game/visual/moltencore_lava.gdshader")
 const WATER_SHADER := preload("res://game/visual/navigable_water.gdshader")
 const CURRENTS := preload("res://game/visual/liquid_currents.gd")
@@ -126,6 +128,7 @@ var _miner_walk := MinerWalkArt.new()
 var _grinder_walk:=GrinderWalkArt.new()
 var _miner_task_pose := MinerTaskPose.new()
 var _miner_drill_fx := MinerDrillFX.new()
+var _rig_cuttings := MinerDrillFX.new()
 var _recharge_art := RechargeArt.new()
 var _recharge_nodes: Dictionary = {}
 var _vehicle_upgrade := VehicleUpgrade.new()
@@ -164,6 +167,7 @@ var _structure_selector: Node3D
 var _miner_selector: Node3D
 var _movement_target: Node3D
 var _movement_marks: Array[Node3D] = []
+var _lesson_arrow: Label3D
 var _lesson_beacon: Node3D
 var _pickup_gesture := false
 var _right_held := false
@@ -181,6 +185,7 @@ var _brace_installations := {}
 var _reinforcement_warning: Node3D
 var _arrival_effects: Array[Node3D] = []
 var _land_vehicle_arrivals:Dictionary={}
+var _empty_vehicle_arrivals:Dictionary={}
 var _building_departures:Dictionary={}
 var _manual_drop_poses:Dictionary={}
 var _bat_flock_contacts:Dictionary={}
@@ -204,12 +209,18 @@ var _unknown_art := UNKNOWN_CAP_ART.new()
 var _unknown_signature := -1
 var _unknown_generation := -1
 var _auto_frame := true
+var _scroll_zoom_chosen := false
+var _orbit_chosen := false
 var _revealed_count := -1
 var _target_center := Vector3.ZERO
+var keep_shore_work_scale := false
+var frame_scale_for_power_mission := false
+var frame_scale_for_drill_lesson := false
 var practice_opening_zoom := 1.0
 var practice_opening_orbit := CAMERA_ORBIT
 var practice_opening_pan := Vector3.ZERO
 var lesson_display_cell := Vector2i(-1,-1)
+var field_tools_lesson := false
 var top_camera_elevation := CAMERA_ELEVATION
 var _practice_zoom_out := false
 var _practice_opening_pending := false
@@ -302,6 +313,7 @@ var animation_paused := false:
 	set(value):
 		var changed:=animation_paused!=value
 		animation_paused = value
+		if changed and value:_rig_cuttings.clear()
 		if changed:
 			for effect in _mining_visuals:
 				if not is_instance_valid(effect):continue
@@ -321,10 +333,20 @@ var hover: Node3D
 var zoom := 1.0
 var center := Vector3.ZERO
 var pan := Vector3.ZERO
+# Scoped to normal top-view dig/select tool. Never queries a navigation graph.
+var _field_tip := Label.new()
+var _tip_due := 0
+var _tip_position := Vector2.INF
+var _tip_cell := Vector2i(-200,-200)
+var _tip_cam := Transform3D()
+var _tip_state := -1
+
 var last_mouse := Vector2(-100,-100)
 var last_sim
 
 func _ready():
+	visibility_changed.connect(func():
+		if not is_visible_in_tree():_clear_discovery_waves())
 	_crew_box_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_crew_box_overlay)
 	_crew_box_overlay.draw.connect(_draw_crew_box)
@@ -344,9 +366,22 @@ func _ready():
 	_unknown_material.shader = UNKNOWN_SHADER
 	_unknown_material.set_shader_parameter("strata",UNKNOWN_STRATA)
 	cam.current = true
+	_field_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_field_tip.focus_mode = Control.FOCUS_NONE
+	_field_tip.add_theme_font_size_override("font_size",12)
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color("#152123ef")
+	plate.set_corner_radius_all(3)
+	plate.content_margin_left = 6
+	plate.content_margin_right = 6
+	plate.content_margin_top = 2
+	plate.content_margin_bottom = 2
+	_field_tip.add_theme_stylebox_override("normal",plate)
+	_crew_box_overlay.add_child(_field_tip)
+	_field_tip.hide()
 	hover = _frame("d8fbff")
 	hover.visible = false
-	get_viewport().size_changed.connect(_fit)
+	get_viewport().size_changed.connect(_on_viewport_size_changed)
 
 func _material(color: String, glow: bool) -> StandardMaterial3D:
 	var key := color + str(glow)
@@ -422,7 +457,7 @@ func _apply_frozen_geology(tile: MeshInstance3D,kind: String) -> void:
 	if not kind in ["floor","base","rubble","dirt","wall","hard","hard_rock","solid","solid_rock","ore","crystal"]:
 		return
 	if _frozen_materials.is_empty():
-		for layer in 3:
+		for layer in 5:
 			var material := ShaderMaterial.new()
 			material.shader = FROZEN_GEOLOGY
 			material.set_shader_parameter("layer",layer)
@@ -430,10 +465,11 @@ func _apply_frozen_geology(tile: MeshInstance3D,kind: String) -> void:
 			_frozen_materials.append(material)
 	if tile.mesh.get_surface_count()>=1:
 		tile.set_surface_override_material(0,_frozen_materials[0])
-	# The shared ground plane continues under veins, but their host
-	# rock and deposited ore/crystal remain exactly the accepted palette.
-	if kind not in ["ore","crystal"] and tile.mesh.get_surface_count()>=2:
-		tile.set_surface_override_material(1,_frozen_materials[2 if kind == "rubble" else 1])
+	# Only the host of a mineral outcrop inherits local frost. The separate
+	# ore/crystal surface and the carried/loose models keep their own material.
+	if tile.mesh.get_surface_count()>=2:
+		var layer:=4 if kind in ["ore","crystal"] else (3 if kind=="wall" else (2 if kind=="rubble" else 1))
+		tile.set_surface_override_material(1,_frozen_materials[layer])
 
 func set_volcanic_geology(enabled: bool) -> void:
 	if _volcanic_geology != enabled:
@@ -486,13 +522,63 @@ func _tile(c: Vector2i, kind: String, neighbors: int, depth := 0):
 	tile.position = Vector3(c.x,0,c.y)
 	terrain[c] = tile
 
+const ICE_BACKS := preload("res://game/visual/ice_corner_backs.gd")
+var _ice_backs: MeshInstance3D
+var _ice_backs_revision := -1
+
+func _sync_ice_backs() -> void:
+	if view_mode == "top" or not _frozen_geology or not _terrain_fog_snapshot or _frozen_materials.is_empty():
+		if is_instance_valid(_ice_backs): _ice_backs.hide()
+		return
+	if _ice_backs_revision != _terrain_revision:
+		_ice_backs_revision = _terrain_revision
+		var backing := ICE_BACKS.make(kinds)
+		if backing != null and not is_instance_valid(_ice_backs):
+			_ice_backs = MeshInstance3D.new()
+			_ice_backs.name = "SurveyedIceCreases"
+			_ice_backs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(_ice_backs)
+		if is_instance_valid(_ice_backs):
+			_ice_backs.mesh = backing
+			_ice_backs.material_override = _frozen_materials[1]
+	if is_instance_valid(_ice_backs): _ice_backs.visible = _ice_backs.mesh != null
+
+# Shared shaders by cliff style and four public edge flags, not by mission
+# or hidden cell contents. Refresh only with the surveyed terrain revision.
+var _dry_crown_materials: Dictionary = {}
+func _sync_dry_crown(c: Vector2i, active: bool) -> void:
+	var tile: MeshInstance3D = terrain.get(c)
+	if tile == null or tile.mesh.get_surface_count() < 2: return
+	var edges := 0
+	var sides := Vector4.ZERO
+	if active:
+		for i in 4:
+			if kinds.get(c + ADJACENT[i], "") == "fog":
+				edges |= 1 << i
+				sides[i] = 1.
+	if int(tile.get_meta(&"dry_crown_edges", 0)) == edges: return
+	tile.set_meta(&"dry_crown_edges", edges)
+	if edges == 0:
+		tile.set_surface_override_material(1, null)
+		return
+	var original: ShaderMaterial = tile.mesh.surface_get_material(1)
+	var key := original.get_instance_id() * 16 + edges
+	if not _dry_crown_materials.has(key):
+		var mat: ShaderMaterial = original.duplicate()
+		mat.set_shader_parameter("unseen_sides", sides)
+		_dry_crown_materials[key] = mat
+	tile.set_surface_override_material(1, _dry_crown_materials[key])
+
 func _sync_unknown_cap() -> void:
 	if _unknown_generation == _terrain_revision: return
 	_unknown_generation = _terrain_revision
+	_sync_ice_backs()
 	var exposed := {}
 	for c in kinds:
 		if kinds[c] != "fog":
 			exposed[c] = true
+			if not _frozen_geology and not _volcanic_geology and kinds[c] in ["solid","solid_rock"]:
+				_sync_dry_crown(c, _terrain_fog_snapshot)
 	# A fully surveyed practice board still sits inside a mine. Its inert outer
 	# solid backfill belongs to the continuous cap, not to a pile of cut tiles.
 	# Retain the playable cliff faces and terrain nodes (including pick bounds).
@@ -508,7 +594,8 @@ func _sync_unknown_cap() -> void:
 		for c in terrain:
 			if kinds[c] in ["solid","solid_rock"]:
 				terrain[c].visible = not outer.has(c)
-	var signature := hash([size_cells,exposed,surveyed_crown,dry_ports])
+	var shallows: Dictionary = UNKNOWN_CAP_ART.wet_islands(kinds) if _terrain_fog_snapshot else {}
+	var signature := hash([size_cells,exposed,surveyed_crown,dry_ports,shallows])
 	if signature == _unknown_signature and is_instance_valid(_unknown_cap): return
 	_unknown_signature = signature
 	# The mesh reads only revealed coordinates, never the kinds underneath its lid.
@@ -519,7 +606,7 @@ func _sync_unknown_cap() -> void:
 		_unknown_cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_unknown_cap)
 	_unknown_material.set_shader_parameter("surveyed_crown",surveyed_crown)
-	_unknown_cap.mesh = _unknown_art.make(size_cells,exposed,surveyed_crown,dry_ports)
+	_unknown_cap.mesh = _unknown_art.make(size_cells,exposed,surveyed_crown,dry_ports,shallows)
 
 func _closed_solid_boundary() -> bool:
 	# Fully closed boards need no low transition at a dry port.
@@ -607,7 +694,9 @@ func _sync_survey_seam() -> void:
 	_survey_marker.rotation.y = atan2(cam.global_basis.z.x,cam.global_basis.z.z)
 
 func _sync_discovery() -> void:
-	var now := Time.get_ticks_msec()*0.001
+	# Chronology follows active simulation time. An opened pause/menu must not
+	# make the room finish lighting when no simulation time has passed.
+	var now:=_collapse_clock(last_sim)
 	for pending in _discovery_pending:
 		var eligible := {}
 		for cell in pending.cells:
@@ -618,6 +707,7 @@ func _sync_discovery() -> void:
 		field.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var breach: Vector2i = pending.breach
 		var distance := _discovery_distances(eligible,breach)
+		var step_time:=minf(.084,.62/maxf(1.,float(distance.values().max())))
 		var timings := {}
 		for cell in eligible:
 			var edges := Color(0,0,0,0)
@@ -637,7 +727,7 @@ func _sync_discovery() -> void:
 						if near == breach or eligible.has(near):
 							sum += float(distance.get(near,breach.distance_to(near)))
 							count += 1
-					timings[corner] = minf(0.62,0.084*sum/maxi(1,count))
+					timings[corner] = step_time*sum/maxi(1,count)
 				field.set_uv(point)
 				field.set_uv2(Vector2(timings[corner],0.0))
 				field.set_color(edges)
@@ -650,7 +740,39 @@ func _sync_discovery() -> void:
 		mat.shader = DISCOVERY_SHADER
 		tile_light.material_override = mat
 		add_child(tile_light)
-		_discovery_waves.append({"node":tile_light,"start":now,"cells":eligible})
+		var banks := {}
+		var faces := {}
+		# Ease the very same visible rock faces out of shadow with their
+		# floor. Never add, copy or light a mesh from outside the survey.
+		for floor_cell:Vector2i in eligible:
+			for side in ADJACENT:
+				var pos:Vector2i=floor_cell+side
+				if faces.has(pos) or not _high(kinds.get(pos,"")) or not terrain.has(pos):continue
+				var wall:=terrain[pos] as MeshInstance3D
+				if wall==null:continue
+				var old_side:=false
+				var arrival:=10000
+				for d in ADJACENT:
+					var neighbor:Vector2i=pos+d
+					if not kinds.get(neighbor,"") in DISCOVERY_FLOORS:continue
+					if eligible.has(neighbor):arrival=mini(arrival,int(distance.get(neighbor,0)))
+					elif neighbor!=breach:old_side=true
+				if old_side or arrival==10000:continue
+				var group:=clampi(roundi(arrival*step_time/.09),0,7)
+				faces[pos]={"node":wall,"group":group}
+		# At most eight tiny transient material resources regardless of area.
+		if DisplayServer.get_name()!="headless":
+			for record in faces.values():
+				var wall:MeshInstance3D=record.node
+				if wall.material_overlay!=null:continue
+				var group:int=record.group
+				if not banks.has(group):
+					var shade:=ShaderMaterial.new()
+					shade.shader=DISCOVERY_ROCK
+					shade.set_shader_parameter("arrival",.09*group)
+					banks[group]=shade
+				wall.material_overlay=banks[group]
+		_discovery_waves.append({"node":tile_light,"start":now,"cells":eligible,"faces":faces,"banks":banks})
 	_discovery_pending.clear()
 	for i in range(_discovery_waves.size()-1,-1,-1):
 		var wave: Dictionary = _discovery_waves[i]
@@ -661,11 +783,14 @@ func _sync_discovery() -> void:
 				still_known = false
 				break
 		if elapsed >= DISCOVERY_LIFETIME or not still_known:
+			_release_discovery_rocks(wave)
 			wave.node.hide()
 			wave.node.queue_free()
 			_discovery_waves.remove_at(i)
 		else:
 			wave.node.material_override.set_shader_parameter("elapsed",elapsed)
+			for shade in wave.banks.values():shade.set_shader_parameter("elapsed",elapsed)
+
 
 func _discovery_distances(eligible: Dictionary, breach: Vector2i) -> Dictionary:
 	# Spread along the opened passages rather than through an unseen wall.
@@ -682,8 +807,15 @@ func _discovery_distances(eligible: Dictionary, breach: Vector2i) -> Dictionary:
 				frontier.append(next)
 	return result
 
+func _release_discovery_rocks(wave:Dictionary)->void:
+	if wave.banks.is_empty():return
+	for record in wave.faces.values():
+		var wall=record.node
+		if wave.banks.has(record.group) and is_instance_valid(wall) and wall.material_overlay==wave.banks[record.group]:wall.material_overlay=null
+
 func _clear_discovery_waves():
 	for wave in _discovery_waves:
+		_release_discovery_rocks(wave)
 		wave.node.hide()
 		wave.node.queue_free()
 	_discovery_waves.clear()
@@ -708,6 +840,7 @@ func _water_material(neighbors: int, molten: bool, heading: int) -> ShaderMateri
 		material.set_shader_parameter("flow_direction",CURRENTS.direction(heading))
 		if molten:
 			material.set_shader_parameter("strata",UNKNOWN_STRATA)
+			material.set_shader_parameter("raft_data",preload("res://game/visual/lava_rafts.png"))
 		else:
 			material.set_shader_parameter("wake_ship",_wake_ship)
 			material.set_shader_parameter("wake_geometry",_wake_geometry)
@@ -833,6 +966,14 @@ func _vehicle(parent: Node3D, kind: String) -> Node3D:
 	_attach_crew_model(v,model)
 	var bounds := _local_mesh_bounds(model,model.transform,true)
 	v.scale = render_vehicle_scale(kind,bounds)
+	if kind=="granite_grinder":
+		# The imported stepped cone is nearly axially symmetric at field scale.
+		# Three interrupted steel flats rotate with its actual local +Z spindle.
+		var spindle:=v.find_child("Bit",true,false) as Node3D
+		if spindle!=null:
+			for spec in [Vector3(.080,.161,0.2),Vector3(.151,.140,1.9),Vector3(.225,.092,3.8)]:
+				var tooth:=_piece(spindle,Vector3(-sin(spec.z)*spec.y,cos(spec.z)*spec.y,spec.x),Vector3(.095,.030,.055),"50616b")
+				tooth.rotation.z=spec.z
 	if kind == "small_truck":
 		_round_truck_wheels(v)
 	v.set_meta("pick_bounds",bounds)
@@ -1806,6 +1947,8 @@ func _sync_erosion(sim):
 	var cracks: Dictionary = sim.erosion_cracks if "erosion_cracks" in sim else {}
 	for c in _erosion_marks.keys():
 		if not cracks.has(c) or not _revealed(sim,c) or kinds.get(c) == "lava":
+			var deck: MeshInstance3D = _erosion_road_mesh(c)
+			if deck != null: deck.set_surface_override_material(0,null)
 			_erosion_marks[c].queue_free()
 			_erosion_marks.erase(c)
 	for c in cracks:
@@ -1828,7 +1971,24 @@ func _sync_erosion(sim):
 				heat[i] = 1.0
 		var material := mark.material_override as ShaderMaterial
 		material.set_shader_parameter("hot_edges",heat)
-		material.set_shader_parameter("progress",clampf(float(cracks[c]),0.0,1.0))
+		var ratio := clampf(float(cracks[c]),0.0,1.0)
+		material.set_shader_parameter("progress",ratio)
+		material.set_shader_parameter("erosion_clock",_collapse_clock(sim))
+		var deck := _erosion_road_mesh(c)
+		if deck == null: continue
+		var hot_metal := deck.get_surface_override_material(0) as ShaderMaterial
+		if hot_metal == null:
+			var ordinary := deck.mesh.surface_get_material(0) as ShaderMaterial
+			if ordinary == null: continue
+			hot_metal = ordinary.duplicate() as ShaderMaterial
+			deck.set_surface_override_material(0,hot_metal)
+		hot_metal.set_shader_parameter("thermal_stress",ratio)
+		hot_metal.set_shader_parameter("thermal_edges",heat)
+
+func _erosion_road_mesh(cell:Vector2i)->MeshInstance3D:
+	var record: Dictionary = roads.get(cell,{})
+	if record.is_empty(): return null
+	return record.node.get_child(0) as MeshInstance3D
 
 func _sync_reinforcement(sim):
 	var armored: Dictionary = sim.reinforced_walls if "reinforced_walls" in sim else {}
@@ -1864,6 +2024,8 @@ func _sync_reinforcement(sim):
 		_wall_armor[c] = {"node":mount,"faces":openings,"tile":tile}
 
 	var jobs := {}
+	for c in sim.pending_wall_braces():
+		if _high(kinds.get(c,"")) and _revealed(sim,c):jobs[c]=true
 	for worker in sim.workers:
 		if worker.get("state","") == "reinforcing":
 			var c: Vector2i = worker.get("target",Vector2i(-1,-1))
@@ -2630,9 +2792,13 @@ func _sync_parked_vehicles(sim) -> void:
 		if rig == null:
 			rig = _vehicle(self,kind)
 			rig.name = "Parked_%s_%s" % [cell.x,cell.y]
+			rig.rotation.y=deg_to_rad(float(record.get("yaw_deg",0)))
 			rig.set_meta("vehicle",kind)
 			var driver := rig.find_child("Driver",true,false) as Node3D
 			if driver != null: driver.hide()
+			if kind=="rapid_rider":
+				var passenger:=rig.find_child("Passenger",true,false) as Node3D
+				if passenger!=null:passenger.hide()
 			parked[cell] = rig
 		_vehicle_upgrade.apply(rig,kind,upgraded,engine,sim.classic_digger_upgrades())
 		rig.set_meta("kit_installed",upgraded)
@@ -2651,6 +2817,16 @@ func _sync_parked_vehicles(sim) -> void:
 		rig.set_meta("pick_bounds",bounds)
 		# Static rigs rest on their skids or tires instead of idling above them.
 		rig.position = Vector3(cell.x,-bounds.position.y*rig.scale.y,cell.y)
+		if kind=="rapid_rider":
+			var heading:Vector2i=cell-record.dock_origin
+			rig.position.y=-0.009
+			rig.rotation.y=atan2(float(heading.x),float(heading.y))
+		if record.get("on_super_pad",false):
+			var heading:Vector2i=sim.structures.get(cell,{}).get("super_facing",Vector2i.ZERO)
+			if heading!=Vector2i.ZERO:
+				var center:=Vector2(cell)+Vector2(sim.super_side(heading))*.5
+				rig.position=Vector3(center.x,.13-bounds.position.y*rig.scale.y,center.y)
+				rig.rotation.y=atan2(float(heading.x),float(heading.y))
 
 func _remove_parked_vehicle(cell: Vector2i) -> void:
 	var rig := parked.get(cell) as Node3D
@@ -2989,6 +3165,7 @@ func render(sim, frame_delta: float = -1.0):
 		for m in miners: m.queue_free()
 		fleets.clear()
 		_miner_drill_fx.clear()
+		_rig_cuttings.clear()
 		_clear_unclaimed_carrier()
 		for c in parked.keys(): _remove_parked_vehicle(c)
 		for vessel in moored_rapid_riders.values(): vessel.queue_free()
@@ -3051,10 +3228,21 @@ func render(sim, frame_delta: float = -1.0):
 		_idle_fallback_time += frame_dt
 	var animation_time: float = sim.elapsed_active_seconds() if "elapsed_ticks" in sim and sim.elapsed_ticks >= 0 else _idle_fallback_time
 	var working_drills := {}
+	var cutting_rigs := {}
 	var foot_contacts: Array[Dictionary] = []
 	var apron_owners: Dictionary = sim.geology_apron_owners(sim.structures,sim.construction_sites)
 	var construction_spots:=_sync_construction_spots(sim)
 	var assembly_clearance:=_sync_assembly_clearance(sim,animation_time)
+	# On Continue there is no previous visual rig. A revealed store with
+	# multiple idle walkers at its exact centre legitimately needs deck slots;
+	# initial spawn tiles elsewhere are not treated as prior deliveries.
+	var restored_deck_cluster:=false
+	if fresh and sim.elapsed_ticks>0 and buildings.has(sim.base) and _revealed(sim,sim.base):
+		var occupants:=0
+		for candidate in sim.workers:
+			if candidate.vehicle.is_empty() and candidate.cell==sim.base and candidate.state=="idle":
+				occupants+=1
+		restored_deck_cluster=occupants>=2
 	for i in range(sim.workers.size()):
 		var worker: Dictionary = sim.workers[i]
 		var cell: Vector2i = worker.cell
@@ -3087,10 +3275,35 @@ func render(sim, frame_delta: float = -1.0):
 			var offset := smooth-Vector2(walk_cell)
 			# Feet/vehicle tires rise onto the slab rather than sinking into it.
 			p.y=.087*(1.0-smoothstep(.35,.48,maxf(absf(offset.x),absf(offset.y))))
+		elif worker.vehicle.is_empty() and not _stowed(i) and kinds.get(walk_cell)=="rubble" and not sim.roads.has(walk_cell) and not sim.structures.has(walk_cell) and not sim.construction_sites.has(walk_cell):
+			var rubble_tile:=terrain.get(walk_cell) as MeshInstance3D
+			if rubble_tile!=null and rubble_tile.visible:
+				p.y=cavern_art.rubble_foot_height(rubble_tile,smooth-Vector2(walk_cell))
 		# The front landing deck is above the floor; keep the presentation
 		# out of the store housing without moving the logical worker tile.
-		if _depot_pickup_active(sim,worker) and worker.vehicle.is_empty():
-			p += Vector3(0,.255,.37)
+		var at_depot := Vector2(sim.base)
+		var dock_delta := smooth-at_depot
+		var dock_distance := dock_delta.length()
+		var returning:bool=worker.state=="hauling" and worker.cargo in ["ore","crystal"]
+		var getting_tool:bool=worker.state=="fetching_tool" and worker.target==sim.base
+		var docked:bool=i<miners.size() and miners[i].has_meta(&"depot_berth")
+		var restore_stop:bool=restored_deck_cluster and dock_distance<.002 and worker.state=="idle"
+		var berth:=-1
+		if worker.vehicle.is_empty() and dock_distance<1.38 and (returning or getting_tool or docked or restore_stop):
+			berth=_depot_berth(i)
+			var stop:=_depot_berth_point(berth)
+			var lift:=1.0-smoothstep(.15,.80,dock_distance)
+			var approach:=1.-smoothstep(.0,1.10,dock_distance)
+			p.y+=stop.y*lift
+			p.z+=stop.z*approach
+			p.x+=stop.x*(1.-smoothstep(.15,1.25,dock_distance))
+			if dock_delta.y<0. and dock_distance>.002:
+				var rear:=clampf(-dock_delta.y/dock_distance,0.,1.)
+				var side:=signf(dock_delta.x) if absf(dock_delta.x)>.05 else (-1. if stop.x<0. else 1.)
+				p.x+=side*.94*rear*sin(PI*clampf(dock_distance/1.38,0.,1.))
+		elif docked:
+			miners[i].remove_meta("foot_dock")
+			miners[i].remove_meta(&"depot_berth")
 		var nominal:=p
 		var work_spot:Dictionary=construction_spots.get(i,{})
 		if not work_spot.is_empty():
@@ -3105,6 +3318,9 @@ func render(sim, frame_delta: float = -1.0):
 			miners.append(new_miner)
 			new_miner.position = p
 		var miner := miners[i]
+		if berth>=0:
+			miner.set_meta("foot_dock",true)
+			miner.set_meta(&"depot_berth",berth)
 		if worker.state == "evacuated":
 			miner.hide()
 			continue
@@ -3170,6 +3386,10 @@ func render(sim, frame_delta: float = -1.0):
 			miner.rotation.y=atan2(float(portal_heading.x),float(portal_heading.y))
 		if calibrated_foot and miner.has_meta("turn_heading") and not animation_paused:
 			miner.rotation.y = rotate_toward(miner.rotation.y,float(miner.get_meta("turn_heading")),7.6*frame_dt)
+		# A miner walking up from the side must not rotate a stationary rig.
+		# The saved pose lasts only until its first real movement or drill turn.
+		if driver and worker.has("mounted_yaw_deg"):
+			miner.rotation.y=deg_to_rad(float(worker.mounted_yaw_deg))
 		if not work_spot.is_empty() and _construction_setdown_amount(worker)>0. and not animation_paused:
 			miner.rotation.y=rotate_toward(miner.rotation.y,float(work_spot.facing),11.*frame_dt)
 		_miner_walk.clear_idle_helmet_pose(suit)
@@ -3244,6 +3464,8 @@ func render(sim, frame_delta: float = -1.0):
 			_roll_road_wheels(fleets[i],horizontal.length(),0.1575)
 		if vehicle in ["chrome_crusher","small_laser_cutter","large_laser_cutter"]:
 			_animate_chrome_crusher(fleets[i],worker,horizontal.length(),frame_dt)
+		if vehicle in ["small_digger","granite_grinder","chrome_crusher"] and miner.visible and not animation_paused:
+			if _pose_rig_face(sim,i,fleets[i],worker,frame_dt):cutting_rigs[i]=true
 		if vehicle == "small_truck":
 			TruckMotion.pose(fleets[i],previous_heading,miner.rotation.y, horizontal.length(),0.0 if frame_delta==0.0 else frame_dt,animation_paused,changed_mount,worker.state=="upgrading_vehicle" and worker.path.is_empty())
 			_animate_truck(fleets[i],worker,horizontal.length(),animation_time,frame_dt)
@@ -3264,8 +3486,11 @@ func render(sim, frame_delta: float = -1.0):
 			var hull:Node3D=fleets[i]
 			var on_water:bool=sim.cells.get(walk_cell,"")=="water"
 			if changed_mount:WatercraftMotion.reset_mount(hull,miner.rotation.y)
+			# Speed uses the elapsed interval that produced this displacement, not the
+			# shorter cosmetic pose clamp (which doubled the wash on slow displays).
+			var water_dt:=clampf(frame_delta if frame_delta>=0.0 else get_process_delta_time(),.00001,.25)
 			var distance:=horizontal.length() if on_water and not changed_mount else 0.0
-			var speed_factor:=WatercraftMotion.pose(hull,vehicle=="cargo_carrier",distance,miner.rotation.y,frame_dt,animation_paused,float(i)*.83,not worker.path.is_empty())
+			var speed_factor:=WatercraftMotion.pose(hull,vehicle=="cargo_carrier",distance,miner.rotation.y,water_dt,animation_paused,float(i)*.83,not worker.path.is_empty())
 			if distance>.0005 and not animation_paused:
 				var ship_forward:=horizontal.normalized()
 				if distance>.38 and not worker.path.is_empty():
@@ -3296,7 +3521,7 @@ func render(sim, frame_delta: float = -1.0):
 			beacon.visible = worker.state == "recovery_return" and not sim.finished
 		_sync_engineer(miner,suit,worker,driver)
 		_sync_miner_hand(suit,worker,driver,i == selected_miner,sim,drill_phase,work_pose.ready)
-		_sync_worker_cargo(i,worker)
+		_sync_worker_cargo(i,worker,sim.truck_loading_remaining(worker) if worker.get("vehicle","")=="small_truck" else 0.)
 		var free_gait := not driver and panic<=.001 and slipping<=.001 and float(work_pose.reach) < .07 and not fetching and float(suit.get_meta("walk_weight",0.0)) > .013 and _walk_hands_free(miner,suit,worker)
 		if free_gait:
 			_miner_walk.swing_arms(suit,foot_swing)
@@ -3338,7 +3563,9 @@ func render(sim, frame_delta: float = -1.0):
 			intake = depot.get_child(0) as MeshInstance3D
 		_depot_receipt.update(intake,0.0 if animation_paused else frame_dt)
 	_miner_drill_fx.retain(working_drills)
+	_rig_cuttings.retain(cutting_rigs)
 	_sync_land_vehicle_arrivals(sim,animation_time)
+	_sync_empty_arrivals(sim,animation_time)
 	_sync_building_departures(animation_time)
 	_sync_workshop_hoists(sim)
 	_sync_carrier_decks(sim)
@@ -3452,8 +3679,22 @@ func _emit_miner_footfall(sim, at: Vector3, suit: Node3D, center_cell: Vector2i)
 		terrain_kind = kinds.get(cell,"")
 		if terrain_kind not in ["floor","base","rubble"] or not _revealed(sim,cell):
 			return
-	var kind := "rubble" if terrain_kind == "rubble" else "road" if sim.roads.has(cell) else "ground"
+	# The material under the landing boot, not the mission alone, owns the cue.
+	# Broken ice on a former power path is debris; an intact deck stays metal.
+	var kind := "ground"
+	if terrain_kind == "rubble":
+		kind = "ice_rubble" if _frozen_geology else "rubble"
+	elif sim.roads.has(cell) or _sole_on_tool_store_deck(sim,at):
+		kind = "road"
+	elif _frozen_geology and terrain_kind == "floor":
+		kind = "frost"
 	miner_footfall.emit(cell,kind)
+
+## World-space contact on the raised front (+Z) receiving deck. A boot on the
+## dirt approach, even if it rounds to the very same base cell, is not on steel.
+func _sole_on_tool_store_deck(sim, at:Vector3)->bool:
+	var p:=at-Vector3(sim.base.x,0,sim.base.y)
+	return p.y>=.12 and p.y<=.42 and absf(p.x)<=.489 and p.z>=.12 and p.z<=.489 and sim.structures.get(sim.base,{}).get("kind","")=="tool_store"
 
 func _animate_dozer(miner: Node3D, rig: Node3D, worker: Dictionary, travel: float, dt: float) -> void:
 	if animation_paused: return
@@ -3624,6 +3865,7 @@ func _sync_miner_orders(sim) -> void:
 		lesson_goal = lesson_display_cell
 	if not sim.cells.has(lesson_goal) or not _revealed(sim,lesson_goal) or sim.finished or (not display_only and bool(sim.get("move_goal_reached"))):
 		if is_instance_valid(_lesson_beacon): _lesson_beacon.hide()
+		if is_instance_valid(_lesson_arrow): _lesson_arrow.hide()
 		return
 	if not is_instance_valid(_lesson_beacon):
 		_lesson_beacon = _frame("ffd36c")
@@ -3631,6 +3873,20 @@ func _sync_miner_orders(sim) -> void:
 		_piece(_lesson_beacon,Vector3(0,0.04,0),Vector3(0.16,0.04,0.16),"e6b863","hex",true)
 	_lesson_beacon.position = Vector3(lesson_goal.x,0.069,lesson_goal.y)
 	_lesson_beacon.show()
+	# A ground ring lies under a depot roof or wall. For these training targets the
+	# downward arrow stays just above the actual surveyed object. No hitbox.
+	var elevated:bool=display_only and (field_tools_lesson or not sim.vehicle_lesson().is_empty() or (sim.strict_explosives_training and sim.base==Vector2i(2,3))) and (buildings.has(lesson_goal) or parked.has(lesson_goal) or _high(kinds.get(lesson_goal,"")) or (field_tools_lesson and kinds.get(lesson_goal,"")=="rubble"))
+	if elevated:
+		if not is_instance_valid(_lesson_arrow):
+			_lesson_arrow=Label3D.new();_lesson_arrow.text="▼";_lesson_arrow.font_size=42;_lesson_arrow.outline_size=8
+			_lesson_arrow.pixel_size=.007;_lesson_arrow.modulate=Color("ffd866");_lesson_arrow.outline_modulate=Color("422b0d")
+			_lesson_arrow.billboard=BaseMaterial3D.BILLBOARD_ENABLED;add_child(_lesson_arrow)
+		var height:float=_wall_height(lesson_goal) if _high(kinds.get(lesson_goal,"")) or kinds.get(lesson_goal,"")=="rubble" else 0.
+		if buildings.has(lesson_goal):height=maxf(height,buildings[lesson_goal].bounds.end.y)
+		if parked.has(lesson_goal):height=maxf(height,parked[lesson_goal].get_meta("pick_bounds",AABB()).end.y)
+		_lesson_arrow.position=Vector3(lesson_goal.x,height+.38,lesson_goal.y)
+		_lesson_arrow.show()
+	elif is_instance_valid(_lesson_arrow):_lesson_arrow.hide()
 
 func _sync_engineer(miner: Node3D, suit: Node3D, worker: Dictionary, in_vehicle: bool) -> void:
 	var engineer := bool(worker.get("engineer",false))
@@ -3658,14 +3914,15 @@ func _sync_engineer(miner: Node3D, suit: Node3D, worker: Dictionary, in_vehicle:
 		return
 	var grip := arm.get_node_or_null("GripRight") as Node3D
 	var working: bool = worker.state in ["repairing","training_engineer"] and worker.path.is_empty()
+	var pickup:bool=worker.state=="fetching_tool" and worker.get("tool_pending")=="spanner" and worker.cell==worker.target and worker.path.is_empty() and float(worker.progress)>=.42 and float(worker.get("stun",0.0))<=0.0
 	if grip != null:
 		var wrench := grip.get_node_or_null("RepairTool") as Node3D
-		if working and wrench == null:
+		if (working or pickup) and wrench == null:
 			wrench = _engineer_mark.repair_tool()
 			wrench.name = "RepairTool"
 			grip.add_child(wrench)
 		if wrench != null:
-			wrench.visible = working
+			wrench.visible = working or pickup
 	var stroke := -0.75 + sin(float(worker.progress)*TAU*4.0)*0.22 if working else 0.0
 	if worker.state in ["refinery_processing","auto_refine_cast"] and worker.path.is_empty():
 		stroke = -0.55 + sin(float(worker.progress)*TAU*2.0)*0.13
@@ -3802,7 +4059,7 @@ func _prepare_shovel(suit: Node3D,progress: float,readiness: float) -> void:
 	var left := suit.get_node_or_null("ArmLeft") as Node3D
 	var right := suit.get_node_or_null("ArmRight") as Node3D
 	if left==null or right==null:return
-	var scoop := smoothstep(.01,.22,progress)*(1.-smoothstep(.31,.60,progress))
+	var scoop := ShovelStroke.contact(progress)
 	var lift := smoothstep(.30,.64,progress)*(1.-smoothstep(.74,.98,progress))
 	var toss := smoothstep(.52,.75,progress)*(1.-smoothstep(.82,1.,progress))
 	# One full purposeful scoop per simulated rubble grade, not thrashing
@@ -3832,7 +4089,7 @@ func _anchor_shovel(sim,miner: Node3D,suit: Node3D,worker: Dictionary,active: bo
 	if tool==null or not tool.visible:return
 	var low := right.global_position
 	var progress:=float(worker.progress)
-	var scoop := smoothstep(.01,.22,progress)*(1.-smoothstep(.31,.60,progress))
+	var scoop := ShovelStroke.contact(progress)
 	var lift := smoothstep(.30,.64,progress)*(1.-smoothstep(.74,.98,progress))
 	var toss := smoothstep(.52,.75,progress)*(1.-smoothstep(.82,1.,progress))
 	var facing := Vector3(worker.target.x-miner.position.x,0,worker.target.y-miner.position.z).normalized()
@@ -3988,6 +4245,32 @@ func _anchor_repair(suit:Node3D,worker:Dictionary,active:bool)->void:
 	# Wrench stays in the real C grip; its jaw points at the service bolt.
 	tool.global_transform=Transform3D(Basis(x,y,z).scaled(Vector3.ONE*1.18),hand)
 
+# Reservations belong to the display rig, not its inventory or pathfinder.
+# Keep the landing through the empty-handed walk out. Do not shift existing
+# miners when a nearer berth becomes free. A larger crew spills onto ground
+# in front of the store rather than stacking a fourth miner on its cabinet.
+func _depot_berth(index:int)->int:
+	if index<miners.size() and miners[index].has_meta(&"depot_berth"):
+		return int(miners[index].get_meta(&"depot_berth"))
+	var taken:Dictionary={}
+	for miner in miners:
+		if miner.has_meta(&"depot_berth"):taken[int(miner.get_meta(&"depot_berth"))]=true
+	# First three worker IDs have stable preferred stations on reload.
+	var preferred:=index%3
+	if not taken.has(preferred):return preferred
+	var slot:=0
+	while taken.has(slot):slot+=1
+	return slot
+
+func _depot_berth_point(slot:int)->Vector3:
+	# Measured on the transformed Tool Store GLB, not its AABB:
+	# steel intake plate in the centre and the two side steps ahead of the racks.
+	match slot:
+		0:return Vector3(0,.368,.37)
+		1:return Vector3(-.285,.265,.321)
+		2:return Vector3(.285,.265,.321)
+	return Vector3(float((slot-3)%3-1)*.35,0.,.70+float((slot-3)/3)*.37)
+
 func _depot_pickup_active(sim,worker:Dictionary)->bool:
 	return (worker.state=="fetching_tool" and worker.cell==sim.base and worker.target==sim.base
 		and worker.path.is_empty() and float(worker.get("stun",0.0))<=0.0 and _revealed(sim,sim.base))
@@ -4086,6 +4369,54 @@ func _animate_chrome_crusher(rig: Node3D, worker: Dictionary, travel: float, dt:
 				if wheel != null:
 					wheel.rotate_x(travel / (0.15 if worker.vehicle == "small_laser_cutter" else 0.21))
 
+# Stop the visual nose at the actual near-side mesh, not at the middle of
+# the tile. The logical actor, job duration and collision grid stay unchanged.
+func _pose_rig_face(sim,index:int,rig:Node3D,w:Dictionary,dt:float)->bool:
+	var parent:=rig.get_parent_node_3d()
+	var target:Vector2i=w.target
+	var axis:=parent.global_basis.z.normalized()
+	var flat:=Vector2(axis.x,axis.z)
+	var delta:=Vector2(target)-Vector2(w.pos)
+	var cutting:bool=w.state=="digging" and w.path.is_empty() and not sim.finished
+	var approach:bool=w.vehicle=="granite_grinder" and w.state=="moving"
+	var valid:bool=(cutting or approach) and delta.length()<2.3 and flat.dot(delta.normalized())>.985 and _revealed(sim,target) and _revealed(sim,w.cell) and _high(kinds.get(target,"")) and terrain.has(target)
+	var old_offset:Vector3=rig.get_meta("cut_backstep",Vector3.ZERO)
+	var desired:=Vector3.ZERO
+	var impact:=Vector3.ZERO
+	if valid:
+		var wall:MeshInstance3D=terrain[target]
+		var bit:Node3D=rig.find_child("DrillHead" if w.vehicle=="chrome_crusher" else "Bit",true,false)
+		if bit==null:return false
+		# The axes of the two transverse Digger drums and both axial augers
+		# differ. Ray through the actual working part, including its lateral offset.
+		var approach_cell:=target-Vector2i(roundi(flat.x),roundi(flat.y))
+		var key:Array=[approach_cell,wall.get_instance_id()]
+		if rig.get_meta("cut_face_key",[])!=key:
+			var start:=bit.global_position-axis*(bit.global_position-parent.global_position).dot(axis)
+			start+=axis*(Vector2(approach_cell)-Vector2(start.x,start.z)).dot(flat)
+			impact=start+axis*_chrome_visual_contact(wall,start,axis)
+			rig.set_meta("cut_face_point",impact);rig.set_meta("cut_face_key",key)
+		else:impact=rig.get_meta("cut_face_point")
+		if w.vehicle=="granite_grinder":
+			if not rig.has_meta("cut_nose"):
+				var bounds:=_local_mesh_bounds(bit,rig.global_transform.affine_inverse()*bit.global_transform)
+				rig.set_meta("cut_nose",bounds.end.z*rig.scale.z)
+			var behind:=approach_cell-(target-approach_cell)
+			# Don't move the body back into an unsurveyed wall or across liquid.
+			var limit:=1.0 if _visible_kind(sim,behind) in ["floor","rubble"] else .36
+			var overlap:float=rig.get_meta("cut_nose")-(impact-parent.global_position).dot(axis)-.024
+			desired=-axis*clampf(overlap,0.,limit)
+	if w.vehicle=="granite_grinder":
+		# As the actor approaches the wall this increases by precisely its last
+		# forward travel. On departure let the visual stance settle gently.
+		var offset:=desired if valid else old_offset.move_toward(Vector3.ZERO,dt*2.7)
+		rig.position=parent.global_basis.inverse()*offset;rig.set_meta("cut_backstep",offset)
+	if not valid or not cutting:return false
+	var kind:String=kinds[target]
+	var frozen:=_frozen_geology and kind in ["dirt","wall","hard","hard_rock","solid","solid_rock"]
+	_rig_cuttings.sync(self,index,target,kind,impact-axis*.042,-axis,float(w.progress),dt,cam.global_basis,frozen)
+	return true
+
 func _pose_crusher_auger(rig: Node3D, head: Node3D, wall: MeshInstance3D, working: bool, dt: float, spin: float) -> void:
 	var carriage := head.get_parent() as Node3D
 	var reach := .027
@@ -4139,6 +4470,32 @@ func announce_crusher_excavation(index: int, cell: Vector2i) -> void:
 
 # Physical arrival is tied to a real paid vehicle commission, not to
 # first rendering, parking, loading a completed save, or an arbitrary tile.
+func announce_empty_vehicle_arrival(cell:Vector2i,clock:float)->void:
+	_clear_empty_arrival(cell)
+	_empty_vehicle_arrivals[cell]={"start":clock if clock>=0. else _idle_fallback_time,"node":null}
+
+func _clear_empty_arrival(cell:Vector2i)->void:
+	if not _empty_vehicle_arrivals.has(cell):return
+	var fx:Node3D=_empty_vehicle_arrivals[cell].node
+	if is_instance_valid(fx):fx.hide();fx.queue_free()
+	_empty_vehicle_arrivals.erase(cell)
+
+func _sync_empty_arrivals(sim,clock:float)->void:
+	for c:Vector2i in _empty_vehicle_arrivals.keys():
+		var entry:Dictionary=_empty_vehicle_arrivals[c]
+		var age:=maxf(0.,clock-float(entry.start))
+		if age>=VEHICLE_ARRIVAL.DURATION or sim.finished or sim.failed or not parked.has(c):
+			_clear_empty_arrival(c);continue
+		var rig:Node3D=parked[c]
+		var fx:Node3D=entry.node
+		if not is_instance_valid(fx):
+			fx=VEHICLE_ARRIVAL.new()
+			fx.setup(rig.get_meta("pick_bounds",AABB()),rig.scale)
+			add_child(fx);entry.node=fx
+		fx.position=Vector3(rig.position.x,.13 if sim.parked_vehicles[c].get("on_super_pad",false) else 0.,rig.position.z)
+		fx.rotation.y=rig.rotation.y
+		fx.pose(age/VEHICLE_ARRIVAL.DURATION)
+
 func announce_land_vehicle_arrival(index:int,cell:Vector2i,kind:String,clock:float)->void:
 	if kind not in ["small_digger","small_truck","granite_grinder","loader_dozer","chrome_crusher","small_laser_cutter","large_laser_cutter"]:return
 	_clear_land_vehicle_arrival(index)
@@ -4407,7 +4764,31 @@ func _sync_support_service(sim)->void:
 		for child in station_node.get_children():
 			if child.name.begins_with("MealHatch_") and not used.has(child):child.hide()
 
-func _sync_worker_cargo(i: int, worker: Dictionary) -> void:
+# Driller Night (Windows 1999), 1:27–1:32: green reads on the hands
+# carrying the crystal. Tint existing grip surfaces, not the environment.
+var _crystal_grip_materials: Dictionary = {}
+
+func _sync_crystal_grips(miner: Node3D, carrying: bool) -> void:
+	if bool(miner.get_meta("crystal_grips",false)) == carrying: return
+	miner.set_meta("crystal_grips",carrying)
+	for side in ["Left","Right"]:
+		var grip := miner.get_node("Suit/Arm%s/Grip%s/Grip%sGeometry"%[side,side,side]) as MeshInstance3D
+		for surface in grip.mesh.get_surface_count():
+			if not carrying:
+				grip.set_surface_override_material(surface,null)
+				continue
+			var base := grip.mesh.surface_get_material(surface) as StandardMaterial3D
+			if base == null: continue
+			if not _crystal_grip_materials.has(base):
+				var tint := base.duplicate() as StandardMaterial3D
+				tint.albedo_color = base.albedo_color.lerp(Color("#66bd3b"),.34)
+				tint.emission_enabled = true
+				tint.emission = Color("#58d92e")
+				tint.emission_energy_multiplier = .52
+				_crystal_grip_materials[base] = tint
+			grip.set_surface_override_material(surface,_crystal_grip_materials[base])
+
+func _sync_worker_cargo(i: int, worker: Dictionary, truck_contact := 0.0) -> void:
 	var miner := miners[i]
 	var vehicle: String = worker.get("vehicle","")
 	var kind: String = worker.get("cargo","")
@@ -4443,6 +4824,7 @@ func _sync_worker_cargo(i: int, worker: Dictionary) -> void:
 			load.rotation = Vector3(.12,PI*.5,0) if kind=="barrier" else Vector3(-0.15 if kind in ["crystal","discharged"] else 0.02,0.08,-0.09)
 		if load != null:
 			load.visible = held and node_name == name_
+	_sync_crystal_grips(miner,held and name_ == "HandCargo" and kind == "crystal")
 	if not fleets.has(i):
 		return
 	var rig: Node3D = fleets[i]
@@ -4490,11 +4872,11 @@ func _sync_worker_cargo(i: int, worker: Dictionary) -> void:
 		var crystal := units.has("crystal") or kind == "crystal"
 		var ore_load := rig.find_child("OreLoad",true,false) as Node3D
 		var crystal_load := rig.find_child("CrystalLoad",true,false) as Node3D
-		var use_unit_load := vehicle == "small_truck" and bool(worker.get("vehicle_upgraded",false))
+		var use_unit_load := vehicle == "small_truck"
 		if ore_load != null: ore_load.visible = ore and not use_unit_load
 		if crystal_load != null: crystal_load.visible = crystal and not use_unit_load
 		if use_unit_load:
-			_sync_extended_truck_load(rig,units if not units.is_empty() else [kind] if kind in ["ore","crystal"] else [])
+			_sync_truck_unit_load(rig,units if not units.is_empty() else [kind] if kind in ["ore","crystal"] else [],bool(worker.get("vehicle_upgraded",false)),truck_contact)
 	# The walker's rear deck is not a full bed, but a carried resource still
 	# rides on the model, not in an icon above the operator.
 	if vehicle == "granite_grinder":
@@ -4586,10 +4968,10 @@ func visible_construction_setdowns(sim) -> Dictionary:
 	var hands := {}
 	for i in mini(miners.size(), sim.workers.size()):
 		var worker: Dictionary = sim.workers[i]
-		if worker.get("cargo","") not in ["ore","stud","crystal"] or float(worker.get("progress",0.0)) < .75 or _construction_setdown_amount(worker) <= 0.0:
+		if worker.get("cargo","") not in ["ore","stud","crystal","barrier"] or float(worker.get("progress",0.0)) < .65 or _construction_setdown_amount(worker) <= 0.0:
 			continue
 		var miner := miners[i]
-		var hand := miner.get_node_or_null("StudCargo" if worker.cargo=="stud" else "HandCargo") as Node3D
+		var hand := miner.get_node_or_null("BarrierCargo" if worker.cargo=="barrier" else ("StudCargo" if worker.cargo=="stud" else "HandCargo")) as Node3D
 		if hand != null and hand.is_visible_in_tree():
 			hands[i] = [worker.supply_site,worker.cargo,hand.global_transform]
 	return hands
@@ -4665,22 +5047,30 @@ func _cargo_model(kind: String, electrical := false) -> Node3D:
 				_piece(model,Vector3(x,.058,0),Vector3(.085,.036,.085),"e7d18e","round")
 	return model
 
-func _sync_extended_truck_load(rig: Node3D, units: Array) -> bool:
+func _sync_truck_unit_load(rig: Node3D, units: Array, extended: bool, contact := 0.0) -> bool:
 	var bed := rig.find_child("TipBed",true,false) as Node3D
 	if bed == null:
 		return false
 	var group := bed.get_node_or_null("ExtendedLoad") as Node3D
+	if group != null and group.get_child_count() != (6 if extended else 3):
+		bed.remove_child(group)
+		group.queue_free()
+		group = null
 	if group == null:
 		if units.is_empty():
 			return true
 		group = Node3D.new()
 		group.name = "ExtendedLoad"
 		bed.add_child(group)
-		var slots := _vehicle_upgrade.cargo_offsets(6)
+		# The stock bed uses a triangle, not two columns of six small
+		# resource icons. All three units sit on the abrasion floor.
+		var slots: Array = _vehicle_upgrade.cargo_offsets(6) if extended else [
+			Vector3(-.105,.056,.152),Vector3(.105,.056,.194),Vector3(-.010,.056,.382)]
 		for j in slots.size():
 			var slot := Node3D.new()
 			group.add_child(slot)
 			slot.position = slots[j]
+			slot.set_meta("bed_rest_y",slot.position.y)
 			slot.rotation.y = float(j)*0.71
 			var ore_chunk := _carry_art.carried("ore")
 			slot.add_child(ore_chunk)
@@ -4695,6 +5085,18 @@ func _sync_extended_truck_load(rig: Node3D, units: Array) -> bool:
 	for j in group.get_child_count():
 		var slot := group.get_child(j) as Node3D
 		slot.visible = j < units.size()
+		# Last accepted load rocks about its grounded edge. A tiny lift
+		# preserves lower-edge contact instead of bouncing from the air.
+		# Read the saved simulation phase, never integrate wall/frame time.
+		var rest:float=slot.get_meta("bed_rest_y")
+		if slot.visible and j==units.size()-1 and contact>0.:
+			var remaining:=clampf(contact,0.,1.)
+			var rock:=remaining*remaining*cos((1.-remaining)*PI*2.35)
+			slot.rotation.z=(.39 if j%2==0 else -.39)*rock
+			slot.position.y=rest+absf(sin(slot.rotation.z))*.052
+		elif slot.rotation.z!=0.:
+			slot.rotation.z=0.
+			slot.position.y=rest
 		if slot.visible:
 			slot.get_child(0).visible = units[j] == "ore"
 			slot.get_child(1).visible = units[j] == "crystal"
@@ -4706,6 +5108,7 @@ func set_view_mode(mode: String):
 	if key not in ["top","shoulder","eye"] or key == view_mode: return
 	_cancel_right_gesture()
 	view_mode = key
+	_sync_ice_backs()
 	follow_context_changed.emit()
 	if key == "top": _cursor_heading_owner = -1
 	_follow_snap = true
@@ -4730,6 +5133,29 @@ func active_rockfall_focus(sim) -> Vector2i:
 		return source
 	return Vector2i(-1, -1)
 
+func focus_radar_cell(cell:Vector2i)->void:
+	# A radar click only moves the view. Aim at an actual visible facet of a
+	# marked rock, not at the ground underneath the neighbouring tall face.
+	if last_sim==null or not kinds.has(cell) or not _revealed(last_sim,cell):return
+	focus_cell(cell)
+	if kinds[cell] not in ["wall","dirt"] or last_sim.reinforced_walls.has(cell):return
+	var middle:=get_viewport().get_visible_rect().get_center()
+	var previous_distance:=_pick_distance_sq
+	if _pick(middle)!=cell:
+		var old_y:=pan.y
+		var height:=_wall_height(cell)
+		for fraction in [.9,1.,.68]:
+			pan.y=height*float(fraction)-center.y
+			_fit()
+			if _pick(middle)==cell:
+				_pick_distance_sq=previous_distance
+				return
+		# No demonstrated line of sight from this heading. Never turn through
+		# fog or steer the player to a different cell just to manufacture one.
+		pan.y=old_y
+		_fit()
+	_pick_distance_sq=previous_distance
+
 func focus_cell(cell: Vector2i, local_extent := 0.0, orbit_override := INF):
 	if size_cells == Vector2i.ZERO: return
 	var target := Vector3(clampi(cell.x,0,size_cells.x-1),center.y,clampi(cell.y,0,size_cells.y-1))
@@ -4741,6 +5167,7 @@ func focus_cell(cell: Vector2i, local_extent := 0.0, orbit_override := INF):
 		focus_cells = focus_cells.min(Vector2.ONE * local_extent * zoom)
 	if is_finite(orbit_override):
 		orbit = orbit_override
+		_orbit_chosen = false
 	set_view_mode("top")
 	_fit()
 
@@ -4818,7 +5245,7 @@ func _restore_eye_part(part: Node3D, i: int):
 	if part.name == "Suit":
 		part.visible = not driving
 	elif part.name in ["HandCargo","BatteryCargo","StudCargo","BarrierCargo","Meal"]:
-		_sync_worker_cargo(i,worker)
+		_sync_worker_cargo(i,worker,last_sim.truck_loading_remaining(worker) if driving and worker.vehicle=="small_truck" else 0.)
 	elif fleets.get(i) == part:
 		part.visible = driving
 
@@ -4915,6 +5342,7 @@ func reset_framing():
 			effect.hide()
 			effect.queue_free()
 	_arrival_effects.clear()
+	for c in _empty_vehicle_arrivals.keys():_clear_empty_arrival(c)
 	for index in _land_vehicle_arrivals.keys():_clear_land_vehicle_arrival(index)
 	for c in _building_departures.keys():_clear_building_departure(c)
 	_manual_drop_poses.clear()
@@ -4933,6 +5361,8 @@ func reset_framing():
 func _frame_board(sim):
 	size_cells = Vector2i(sim.width, sim.height)
 	_auto_frame = true
+	_scroll_zoom_chosen = false
+	_orbit_chosen = false
 	_revealed_count = -1
 	_recalculate_focus(sim)
 	center = _target_center
@@ -4959,6 +5389,12 @@ func _recalculate_focus(sim):
 			var point := rect.get_center()
 			_target_center = Vector3(point.x,0.45,point.y)
 			_target_extent = rect.size + Vector2(2.8,2.8)
+			# Discovering one long shoreline need not turn the ordinary work
+			# view into a whole-map overview. Derive solely from revealed
+			# bounds; pan/wheel/radar still take manual control as before.
+			if keep_shore_work_scale:
+				var work_extent:=Vector2(15.,13.) if get_viewport().get_visible_rect().size.y<600 else Vector2(13.,11.)
+				_target_extent=_target_extent.min(work_extent)
 
 func _update_reveal_framing(sim):
 	if not _auto_frame or not ("fog_enabled" in sim and sim.fog_enabled): return
@@ -4986,6 +5422,18 @@ func refresh_cutaway():
 	# Only actual, revealed walls have a cutaway. Unknown rock remains sealed.
 	_refresh_job_cutaway()
 
+func _on_viewport_size_changed() -> void:
+	if keep_shore_work_scale:
+		# A stationary cursor can end up at the new rim when a window is
+		# made smaller. Resize itself is not a request for manual panning.
+		_edge_pointer_seen = false
+		_reset_edge_pan()
+		if _auto_frame and last_sim != null:
+			_recalculate_focus(last_sim)
+	# Manual pan/zoom stays in control. The next normal render eases any
+	# automatic target extent change without snapping the player's position.
+	_fit()
+
 func _fit():
 	if not is_inside_tree() or size_cells == Vector2i.ZERO: return
 	if view_mode != "top":
@@ -5009,7 +5457,12 @@ func _fit():
 				var depth := p.dot(basis.z)
 				distance = maxf(distance,depth + absf(p.dot(basis.x))/(h_fov*aspect*0.91))
 				distance = maxf(distance,depth + absf(p.dot(basis.y))/(h_fov*0.78))
-	var camera_distance := maxf(3.0,distance / zoom)
+	# Optical composition only: do not manipulate player pan, orbit or scroll
+	# zoom when the pocket opens. Leave extra HUD clearance in short windows.
+	var framing := (1.14 if viewport_size.y<600 else 1.26) if frame_scale_for_power_mission else 1.0
+	if frame_scale_for_drill_lesson:
+		framing = 1.22 if viewport_size.y < 600 else 1.32
+	var camera_distance := maxf(3.0,distance / (zoom*framing))
 	cam.far = maxf(350.0,camera_distance + size_cells.length()*2.0)
 	cam.position = focus + direction * camera_distance
 	cam.look_at(focus)
@@ -5217,7 +5670,7 @@ func _pick_parked_vehicle(screen: Vector2, obstacle_distance_sq: float, obstacle
 		if hit == null:
 			continue
 		var distance := origin.distance_squared_to(rig.to_global(hit))
-		var shares_pad: bool = cell == obstacle_cell and buildings.has(cell) and buildings[cell].kind in ["teleport_pad","super_teleport"]
+		var shares_pad: bool = buildings.has(cell) and buildings[cell].kind in ["teleport_pad","super_teleport"] and (cell==obstacle_cell or (last_sim.parked_vehicles.get(cell,{}).get("on_super_pad",false) and last_sim.geology_apron_owner(obstacle_cell)==cell))
 		if distance < nearest and (distance < obstacle_distance_sq or shares_pad):
 			nearest = distance
 			choice = cell
@@ -5264,6 +5717,7 @@ func update_dock_preview() -> void:
 func _refresh_hover():
 	if not is_inside_tree() or not is_instance_valid(hover): return
 	var c := _pick(last_mouse)
+	_sync_field_tip(c)
 	for mark in _dock_preview.values(): mark.hide()
 	if dock_preview_enabled and last_sim != null and kinds.has(c) and _revealed(last_sim,c):
 		_set_construction_hint()
@@ -5348,6 +5802,79 @@ func _refresh_hover():
 	hover.visible = kinds.has(c)
 	hover.position = Vector3(c.x,_marker_height(c),c.y)
 
+# Read the simulation's last resolved graph. No route search, no hidden node lookup.
+func _field_grid_status(c:Vector2i,building:Dictionary)->String:
+	if building.get("manual_off",false):return "Выкл. вручную"
+	if int(building.get("integrity",100))<50:return "Повреждено: нужен ремонт"
+	if not last_sim._connected.has(c):return "Вне сети"
+	if building.get("powered",last_sim.roads.get(c,false)):return "Есть питание"
+	return "В сети, нет питания"
+
+func _sync_field_tip(c:Vector2i)->void:
+	var rect := get_viewport().get_visible_rect()
+	if not _edge_pointer_seen or not allow_vehicle_pick or not is_visible_in_tree() or view_mode!="top" or animation_paused or orbit_input_blocked or _right_held or _crew_box_pending or last_sim==null or last_sim.finished or last_sim.failed or not rect.has_point(last_mouse) or not kinds.has(c) or not _revealed(last_sim,c) or get_viewport().gui_get_hovered_control()!=null or Input.is_key_pressed(KEY_SHIFT) or _is_crew_pointer_blocked(last_mouse):
+		_hide_field_tip()
+		return
+	# On a stationary pointer sample moving figures at most 10 times/second.
+	# Camera and cursor movement and queued/selected changes resolve immediately.
+	var now := Time.get_ticks_msec()
+	var state := (selected_miner+2)*8 + int(last_sim.queued.has(c))*2 + int(selected_vehicle>=0)
+	if last_mouse==_tip_position and c==_tip_cell and state==_tip_state and cam.global_transform==_tip_cam and now<_tip_due:return
+	_tip_due=now+100;_tip_position=last_mouse;_tip_cell=c;_tip_cam=cam.global_transform;_tip_state=state
+	var info := ""
+	var muted := false
+	if _pick_vehicle(last_mouse,_pick_distance_sq,c)>=0 or parked.has(_pick_parked_vehicle(last_mouse,_pick_distance_sq,c)) or kinds.has(_pick_unclaimed_carrier(last_mouse,_pick_distance_sq)):
+		info="ЛКМ · Техника"
+	elif _pick_miner(last_mouse,_pick_distance_sq)>=0:
+		info="ЛКМ · Шахтёр"
+	elif last_sim.construction_sites.has(c):
+		var needs:Vector3i=last_sim.site_remaining_materials(c)
+		info="Стройка · осталось: Р %d · Б %d · ЭК %d · ЛКМ"%[needs.x,needs.y,needs.z]
+	elif last_sim.structures.has(c):
+		var building:Dictionary=last_sim.structures[c]
+		info="ЛКМ · Осмотреть"
+		# The store is the network root; it is not evidence that the branch has power.
+		if c!=last_sim.base:
+			info+=" · "+_field_grid_status(c,building)
+			muted=not bool(building.get("powered",false))
+	elif last_sim.queued.has(c):
+		info="ЛКМ · Отменить задание"
+	elif c in last_sim.pending_wall_braces():
+		info="Укрепление в очереди · H, ЛКМ отмена"
+		muted=true
+	elif last_sim.has_meta(&"drill_relay") or (not last_sim.allowed_modes.is_empty() and not last_sim.allowed_modes.has("dig")) or last_sim.recharge_cells.has(c) or last_sim.construction_sites.has(c):
+		info=""
+	elif kinds[c] in ["dirt","wall","ore","crystal","hard_rock","rubble"]:
+		if last_sim._wall_being_reinforced(c):info="Идёт укрепление";muted=true
+		elif kinds[c]=="rubble":info="ЛКМ · Назначить расчистку"
+		elif kinds[c]=="hard_rock":info="ЛКМ · Задание для техники"
+		else:info="ЛКМ · Назначить бурение"
+	elif kinds[c]=="solid_rock":
+		info="Непробиваемая порода";muted=true
+	elif selected_miner>=0 and selected_miner<last_sim.workers.size() and selected_vehicle<0:
+		if kinds[c] in ["water","lava"]:info="Пешком нельзя";muted=true
+		elif kinds[c] in ["floor","base"]:
+			var worker:Dictionary=last_sim.workers[selected_miner]
+			if worker.state in ["idle","direct_move"] and worker.cargo.is_empty() and not worker.get("ferry_passenger",false):
+				info="ПКМ · Задать путь"
+	# Keep unit/vehicle clicks and any real movement or job command primary.
+	if last_sim.roads.has(c) and not last_sim.structures.has(c) and not last_sim.construction_sites.has(c) and not last_sim.queued.has(c) and (info.is_empty() or info=="ПКМ · Задать путь"):
+		var status:=_field_grid_status(c,{})
+		info=("Энергопуть" if info.is_empty() else info)+" · "+status
+		muted=not bool(last_sim.roads[c])
+	if info.is_empty():_field_tip.hide();return
+	if _field_tip.text!=info:_field_tip.text=info;_field_tip.reset_size()
+	_field_tip.modulate=Color("#ffcc94") if muted else Color("#bcf0da")
+	var pos:=last_mouse+Vector2(16,18)
+	if pos.x+_field_tip.size.x>rect.end.x-3:pos.x=last_mouse.x-_field_tip.size.x-10
+	if pos.y+_field_tip.size.y>rect.end.y-3:pos.y=last_mouse.y-_field_tip.size.y-8
+	_field_tip.position=pos.max(Vector2(2,2)).round()
+	_field_tip.show()
+
+func _hide_field_tip()->void:
+	if is_instance_valid(_field_tip):_field_tip.hide()
+	_tip_due=0
+
 func _set_construction_hint(reason := "", allowed := false) -> void:
 	if _construction_hint_text == reason and _construction_hint_allowed == allowed:
 		return
@@ -5356,6 +5883,7 @@ func _set_construction_hint(reason := "", allowed := false) -> void:
 	construction_hint_changed.emit(reason, allowed)
 
 func _clear_construction_hover() -> void:
+	_hide_field_tip()
 	last_mouse = Vector2(-100,-100)
 	_set_construction_hint()
 
@@ -5390,12 +5918,30 @@ func _pan_pixels(delta: Vector2):
 	pan = focus - center
 	_fit()
 
+func manual_top_orbit() -> float:
+	return orbit if view_mode=="top" and _orbit_chosen else INF
+
+func restore_manual_top_orbit(saved: float) -> void:
+	orbit=saved
+	_orbit_chosen=true
+	_fit()
+
+func manual_top_zoom() -> float:
+	return zoom if view_mode == "top" and _scroll_zoom_chosen else 0.0
+
+func restore_manual_top_zoom(saved_zoom: float) -> void:
+	_zoom_scale(saved_zoom / zoom)
+	_scroll_zoom_chosen = true
+
 func _zoom_scale(factor: float):
 	_auto_frame = false
-	zoom = clampf(zoom * factor,0.7,3.0)
+	var next_zoom := clampf(zoom * factor,0.45 if keep_shore_work_scale else 0.7,3.0)
+	_scroll_zoom_chosen = _scroll_zoom_chosen or not is_equal_approx(zoom,next_zoom)
+	zoom = next_zoom
 	_fit()
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree() or view_mode!="top" or animation_paused or orbit_input_blocked or get_viewport().gui_get_hovered_control()!=null:_hide_field_tip()
 	var direction := 0
 	var can_orbit := visible and not orbit_input_blocked and view_mode == "top" and get_window().has_focus()
 	if can_orbit and not get_viewport().gui_get_focus_owner() is LineEdit:
@@ -5456,6 +6002,7 @@ func _update_keyboard_orbit(direction: int, delta: float) -> void:
 		_rotate_orbit(float(direction) * CAMERA_KEY_RATE * rotating_time * orbit_speed_scale)
 
 func _rotate_orbit(angle: float) -> void:
+	if not is_zero_approx(angle):_orbit_chosen=true
 	orbit = wrapf(orbit + angle, -PI, PI)
 	_fit()
 
@@ -5553,7 +6100,10 @@ func _cancel_unhandled_crew_release(drag_id: int) -> void:
 		_cancel_crew_drag()
 
 func _input(event) -> void:
-	if event is InputEventMouseMotion and visible:_edge_pointer_seen=true
+	if event is InputEventMouseMotion and visible:
+		_edge_pointer_seen=true
+		last_mouse=event.position
+		if _is_crew_pointer_blocked(event.position):_hide_field_tip()
 	# GUI release consumes the event before it reaches _unhandled_input.
 	# Let a world release resolve first, otherwise discard the pending drag.
 	if _crew_box_pending and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:

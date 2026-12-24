@@ -396,3 +396,11 @@ for group in [o for o in bpy.context.scene.objects if o.type == 'EMPTY']:
     bpy.ops.object.join()
     meshes[0].name=f'{group.name}Geometry'
 bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_apply=True)
+# Use renderer-specific palettes for GL and Forward+; Mobile and unknown renderers retain the original.
+# Both variants derive from the same just-exported source geometry.
+import importlib.util
+spec = importlib.util.spec_from_file_location("batch_miner_materials", Path(__file__).with_name("batch_miner_materials.py"))
+palette_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(palette_module)
+palette_module.batch(out, out.with_name(out.stem + "_compat.glb"))
+palette_module.batch(out, out.with_name(out.stem + "_linear.glb"), "linear")

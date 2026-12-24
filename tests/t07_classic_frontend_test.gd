@@ -75,6 +75,35 @@ func _test()->void:
 	assert(game.sim.parked_vehicles[Rules.CLASSIC_EXIT].kind=="chrome_crusher")
 	game.hud.save_requested.emit();game.hud.menu_requested.emit();game.menu.continue_requested.emit()
 	assert(game.sim.classic_drill_relay() and game.sim.parked_vehicles.has(Rules.CLASSIC_EXIT))
+	var parked:Node3D=game.world.parked[Rules.CLASSIC_EXIT]
+	assert((parked.global_basis.z.normalized()).angle_to(Vector3.RIGHT)<.015,"saved Crusher lost its parked direction")
+	var saved:=Save.read_slot()
+	for bad in [-10,360,90.5,"90"]:
+		var corrupt:=saved.duplicate(true)
+		corrupt.state.parked_vehicles[Rules.CLASSIC_EXIT].yaw_deg=bad
+		assert(not Save._valid_parked(corrupt.state,"t07"))
+	# Approach on foot at a right angle to the parked chassis. Mounting and
+	# reloading before driving must not substitute the pedestrian's heading.
+	var side:=Rules.CLASSIC_EXIT+Vector2i.UP
+	game.world.miner_pressed.emit(0);game.world.ground_command.emit(side)
+	assert(_until(func():return game.sim.workers[0].cell==side and game.sim.workers[0].state=="idle",900))
+	_board(Rules.CLASSIC_EXIT)
+	assert(_until(func():return game.sim.workers[0].vehicle=="chrome_crusher",900))
+	var facing:Vector3=game.world.fleets[0].global_basis.z.normalized()
+	assert(facing.angle_to(Vector3.RIGHT)<.015)
+	game.hud.save_requested.emit();game.hud.menu_requested.emit();game.menu.continue_requested.emit()
+	assert(game.world.fleets[0].global_basis.z.normalized().angle_to(facing)<.015)
+	saved=Save.read_slot()
+	for bad in [-1,360,90.5,"90"]:
+		var corrupt:=saved.duplicate(true);corrupt.state.workers[0].mounted_yaw_deg=bad
+		assert(Save._prepare(corrupt).is_empty())
+	game.world.vehicle_pressed.emit(0);game.world.ground_command.emit(side)
+	assert(_until(func():return game.sim.workers[0].cell==side and game.sim.workers[0].state=="idle",900))
+	assert(not game.sim.workers[0].has("mounted_yaw_deg"))
+	assert(game.world.fleets[0].global_basis.z.normalized().angle_to(facing)>1.3)
+	game.world.vehicle_pressed.emit(0);game.world.ground_command.emit(Rules.CLASSIC_EXIT)
+	assert(_until(func():return game.sim.workers[0].cell==Rules.CLASSIC_EXIT and game.sim.workers[0].state=="idle",900))
+	_dismount()
 	_order("collect",Rules.CLASSIC_CRYSTAL)
 	assert(_until(func():return game.sim.finished,1600))
 	game._process(0.)
@@ -92,7 +121,7 @@ func _setup_audio_capture()->void:
 	AudioServer.add_bus()
 	var bus:=AudioServer.get_bus_count()-1
 	AudioServer.set_bus_name(bus,"Drill QA")
-	AudioServer.set_bus_send(bus,game.SFX_BUS)
+	AudioServer.set_bus_send(bus,game.MACHINE_BUS)
 	for slot in game._drill_loop_slots["drill_heavy_loop"]:slot.voice.bus=&"Drill QA"
 	AudioServer.add_bus_effect(bus,capture)
 
@@ -125,7 +154,12 @@ func _until(check:Callable,n:int)->bool:
 func _order(mode:String,cell:Vector2i)->void:
 	game.hud.select_mode(mode);game.world.tile_pressed.emit(cell)
 func _dismount()->void:
+	var cell:Vector2i=game.sim.workers[0].cell
+	var held:Vector3=game.world.fleets[0].global_basis.z.normalized()
 	game.world.vehicle_pressed.emit(0);game.hud.vehicle_dismount_requested.emit()
 	assert(game.sim.workers[0].vehicle.is_empty())
+	game.world.render(game.sim,0.)
+	var parked:Node3D=game.world.parked[cell]
+	assert(held.angle_to(parked.global_basis.z.normalized())<.015,"parked rig changed heading without movement")
 func _board(cell:Vector2i)->void:
 	game.world.miner_pressed.emit(0);game.world.parked_vehicle_pressed.emit(cell);game.hud.parked_board_requested.emit()

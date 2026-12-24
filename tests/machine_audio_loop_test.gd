@@ -1,6 +1,6 @@
 extends SceneTree
 const Bank := preload("res://game/audio/mine_sound_bank.gd")
-const LOOPS := {"drill_contact_loop":5.0,"drill_hard_loop":5.0,"drill_heavy_loop":5.0,"drill_walker_loop":5.0,"drill_crusher_loop":5.0,
+const LOOPS := {"drill_contact_loop":12.0,"drill_hard_loop":5.0,"drill_heavy_loop":5.0,"drill_walker_loop":5.0,"drill_crusher_loop":5.0,
 	"engine_light_loop":3.8,"engine_heavy_loop":5.0,"engine_water_loop":2.7,"engine_air_loop":4.5,"cave_base_loop":13.0,
 	"base_power_loop":4.0,"base_air_loop":1.3,"base_refinery_loop":4.0,"base_scan_loop":4.0,
 	"cavern_water_loop":5.0,"cavern_lava_loop":5.0}
@@ -19,6 +19,14 @@ func _initialize() -> void:
 		assert(pcm.size() == (count+2)*2)
 		assert(pcm.decode_s16(count*2) == pcm.decode_s16(0))
 		assert(pcm.decode_s16((count+1)*2) == pcm.decode_s16(2))
+		if key == "drill_contact_loop":
+			# Length alone is insufficient: two copies of the old take also pass.
+			var xy:=0.;var xx:=0.;var yy:=0.
+			for i in range(Bank.RATE,3*Bank.RATE,4):
+				var x:=float(pcm.decode_s16(2*i))
+				var y:=float(pcm.decode_s16(2*(i+5*Bank.RATE)))
+				xy+=x*y;xx+=x*x;yy+=y*y
+			assert(absf(xy)/sqrt(xx*yy)<.25)
 		assert(not recording_waves.has(pcm))
 		recording_waves.append(pcm)
 		var total := 0.0

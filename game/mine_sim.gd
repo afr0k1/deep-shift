@@ -1,5 +1,7 @@
 extends RefCounted
 
+signal course_completed(index: int, role: String)
+signal shield_exit_for_service(index: int, voluntary: bool)
 signal worker_evacuated(index: int, cell: Vector2i)
 signal reinforcement_arrived(port: Vector2i, bay: Vector2i, index: int)
 signal ceiling_collapse(cell: Vector2i)
@@ -10,6 +12,7 @@ signal defense_pusher_contact(worker_index: int, monster_index: int, distance: f
 signal defense_freeze_contact(worker_index: int, monster_index: int)
 signal defense_store_struck(cell: Vector2i)
 signal defense_alarm_changed(active: bool)
+signal erosion_front_breached(cells: Array[Vector2i])
 signal rockfall_warning_started(cell: Vector2i)
 signal creature_audio_event(cue: String, cell: Vector2i)
 signal fence_contact(monster_index:int,cell:Vector2i)
@@ -28,11 +31,13 @@ signal depot_crystal_delivered(cell: Vector2i)
 signal resource_handled(cue: String, cell: Vector2i)
 signal construction_audio_event(cue: String, cell: Vector2i)
 signal vehicle_teleported(cue: String, cell: Vector2i)
+signal empty_vehicle_arrived(cell:Vector2i)
 signal land_vehicle_arrived(index: int, cell: Vector2i)
 
 const TRAINING_POWER_UPGRADE_GOAL := "upgraded_power_station"
 const DIRECTIONS = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const WATER_RETURNABLE := {"rapid_rider":2,"cargo_carrier":4}
+const INDEPENDENT_VEHICLE_COSTS := {"small_digger":1,"small_truck":2,"tunnel_scout":3,"loader_dozer":4,"granite_grinder":3}
 const RETURNABLE := {"small_digger":1,"granite_grinder":2,"small_truck":2,"hover_scout":1,"loader_dozer":4,"chrome_crusher":5,"small_laser_cutter":3,"large_laser_cutter":4}
 const PARKABLE := ["small_digger", "granite_grinder", "small_truck", "hover_scout", "loader_dozer", "tunnel_scout"]
 const CARRIER_PAYLOADS := ["small_digger", "small_truck"]
@@ -64,6 +69,10 @@ const SCOUT_SPEED = 5.2
 const TUNNEL_SCOUT_SPEED = 5.8
 const TRUCK_CAPACITY = 3
 const UPGRADED_TRUCK_CAPACITY = 6
+# Authored pacing, not a measured retail duration. The 1999 Collect activity
+# owns its cargo before it waits. 12 sim ticks at the normal .8 game clock
+# gives the truck half a second on screen to settle before driving off.
+const TRUCK_COLLECT_TICKS := 12
 const VEHICLE_UPGRADE_TIME = 2.5
 const LARGE_CUTTER_SCANNER_COST := 5
 const LARGE_CUTTER_SCANNER_RADIUS := 5
@@ -122,7 +131,8 @@ var staged_build := false
 var collect_piles := false
 var auto_collect := true
 var resource_priority: Dictionary = {"first":"map","crystal_enabled":true,"ore_enabled":true}
-var job_order: Array[String] = ["dig", "build", "haul"]
+var share_builder_with_collection := false
+var job_order: Array[String] = ["dig", "clear", "build", "haul"]
 var piles: Dictionary = {}
 var priority_order: Array[Vector2i] = []
 var _paused_piles: Dictionary = {}
@@ -209,6 +219,8 @@ const SITE_BARRIER_META:=&"site_barriers_enabled"
 var food_enabled := false
 var food_seconds := 120.0
 var _dirty := true
+# Transient, UI-only: runtime metadata never enters old mission-save schemas.
+const RECLAIM_PREVIEW_META := &"field_road_reclaim_preview"
 
 func set_drill_relay(enabled: bool, classic:=false) -> void:
 	if enabled:
@@ -218,6 +230,22 @@ func set_drill_relay(enabled: bool, classic:=false) -> void:
 
 func classic_drill_relay()->bool:
 	return get_meta(&"drill_relay","")=="classic"
+
+# Authored geology is not transient save state. A breached tile and its remaining
+# layers ARE saved, so loading a cleared gallery cannot regenerate a deposit.
+func set_excavation_deposits(points:Array)->void:
+	set_meta(&"excavation_deposits",points.duplicate())
+
+func _loose_mineral_message(kind: String) -> String:
+	var found := "Энергокристалл найден." if kind == "crystal" else "Руда добыта."
+	if not auto_collect:
+		return found + " Автосбор выключен."
+	if not resource_priority.get(kind + "_enabled", true):
+		return found + " Автосбор этого ресурса выключен."
+	return found
+
+func _leaves_rubble(point:Vector2i)->bool:
+	return excavation_rubble or point in get_meta(&"excavation_deposits",[])
 
 func set_site_barriers(enabled:bool)->void:
 	if enabled:set_meta(SITE_BARRIER_META,true)
@@ -400,6 +428,7 @@ func building_return_error(cell:Vector2i)->String:
 	if int(b.get("auto_refine_ore",0))>0:return "Сначала закончите переработку руды."
 	if slug_drains.has(cell) or station_charge.has(cell) or pending_reinforcement.get("cell",NONE)==cell:return "Сначала освободите работающий механизм."
 	if piles.has(cell) or construction_sites.has(cell) or parked_vehicles.has(cell) or cells.get(cell)!="floor":return "Освободите пол для возвращаемых материалов."
+	if parked_vehicles.values().any(func(rig):return rig.get("dock_origin",NONE)==cell):return "Сначала верните или освободите катер в доках."
 	var occupied:=_building_return_footprint(cell,b)
 	for w in workers:
 		if w.state=="evacuated":continue
@@ -413,6 +442,7 @@ func request_return_building(cell:Vector2i)->bool:
 		message=reason
 		return false
 	var paid:=building_return_value(cell)
+	_erase_pending_repair(cell)
 	structures.erase(cell)
 	piles[cell]={"ore":paid.x,"crystal":paid.y}
 	if paid.y>0:piles[cell]["return_crystal"]=paid.y
@@ -430,6 +460,7 @@ func _classic_heavy_dependencies()->bool:
 	return _has_powered_building("tool_store",1) and _has_powered_building("teleport_pad",1) and _has_powered_building("power_station",1) and _has_powered_building("support_station",2)
 
 func load_mission(data: Dictionary) -> void:
+	share_builder_with_collection = data.get("share_builder_with_collection",false)
 	set_classic_grinder_delivery(data.get("classic_grinder_delivery",false))
 	set_classic_digger_upgrades(data.get("classic_digger_upgrades",false))
 	set_classic_truck_upgrades(data.get("classic_truck_upgrades",false))
@@ -492,6 +523,7 @@ func load_mission(data: Dictionary) -> void:
 	rubble_depth.clear()
 	staged_seams.clear()
 	excavation_rubble = bool(data.get("excavation_rubble", false))
+	set_excavation_deposits(data.get("excavation_deposits",[]))
 	strict_repair = bool(data.get("strict_repair", false))
 	strict_driver = bool(data.get("strict_driver", false))
 	strict_sailor = bool(data.get("strict_sailor", false))
@@ -528,7 +560,7 @@ func load_mission(data: Dictionary) -> void:
 	collect_piles = bool(data.get("collect_piles", false))
 	auto_collect = bool(data.get("auto_collect", true))
 	resource_priority = {"first":"map","crystal_enabled":true,"ore_enabled":true}
-	job_order.assign(["dig", "build", "haul"])
+	job_order.assign(["dig", "clear", "build", "haul"])
 	piles.clear()
 	priority_order.clear()
 	_paused_piles.clear()
@@ -800,6 +832,12 @@ func _apply_action_at(cell: Vector2i, mode: String, placement_facing: Vector2i) 
 	if mode in ["vehicle_rider", "vehicle_cargo_carrier"]:
 		_order_rider(cell, mode == "vehicle_cargo_carrier")
 		return
+	if mode == "vehicle_empty_rider":
+		request_empty_rider(cell)
+		return
+	if mode in ["vehicle_empty_scout","vehicle_empty_truck","vehicle_empty_digger","vehicle_empty_tunnel","vehicle_empty_dozer","vehicle_empty_grinder"]:
+		request_empty_vehicle(cell,{"vehicle_empty_truck":"small_truck","vehicle_empty_scout":"hover_scout","vehicle_empty_digger":"small_digger","vehicle_empty_tunnel":"tunnel_scout","vehicle_empty_dozer":"loader_dozer","vehicle_empty_grinder":"granite_grinder"}[mode])
+		return
 	if mode in ["vehicle", "vehicle_grinder", "vehicle_truck", "vehicle_scout", "vehicle_tunnel_scout", "vehicle_loader_dozer", "vehicle_chrome_crusher", "vehicle_small_laser_cutter", "vehicle_large_laser_cutter"]:
 		var vehicle: String = {"vehicle": "small_digger", "vehicle_grinder": "granite_grinder", "vehicle_truck": "small_truck", "vehicle_scout": "hover_scout", "vehicle_tunnel_scout": "tunnel_scout", "vehicle_loader_dozer": "loader_dozer", "vehicle_chrome_crusher": "chrome_crusher", "vehicle_small_laser_cutter": "small_laser_cutter", "vehicle_large_laser_cutter": "large_laser_cutter"}[mode]
 		_order_vehicle(cell, vehicle)
@@ -833,6 +871,7 @@ func _apply_action_at(cell: Vector2i, mode: String, placement_facing: Vector2i) 
 		return
 	studs -= stud_cost
 	if staged_build or stud_cost > 0:
+		_invalidate_reclaim_preview()
 		construction_sites[cell] = {"kind": mode, "delivered": 0, "total": ore_cost + crystal_cost + stud_cost,
 			"ore": ore_cost, "crystals": crystal_cost}
 		if has_meta(SITE_BARRIER_META) and mode in ["power_station","teleport_pad"]:
@@ -900,6 +939,10 @@ func _construction_terms(cell: Vector2i, mode: String, placement_facing := Vecto
 		return {"error":"Не стройте здесь: над этой клеткой нестабильный свод.","short_error":"Нестабильный свод над клеткой."}
 	if mode != "road" and _erosion_cells.has(cell):
 		return {"error":"Здесь можно проложить только временную дорожку: пол размывает лава.","short_error":"Лава: возможна только временная дорожка."}
+	if cells.get(cell)=="floor" and piles.has(cell) and not roads.has(cell) and not structures.has(cell) and (not fog_enabled or revealed.has(cell)):
+		if collect_piles and (allowed_modes.is_empty() or allowed_modes.has("collect")):
+			return {"error":"На полу лежит добыча. Соберите её (G), затем повторите строительство.","short_error":"Сначала соберите добычу (G)."}
+		return {"error":"Клетка занята лежащей добычей.","short_error":"На полу лежит добыча."}
 	if cells.get(cell, "") != "floor" or recharge_cells.has(cell) or parked_vehicles.has(cell) or roads.has(cell) or structures.has(cell) or stranded.has(cell) or piles.has(cell):
 		return {"error": "Для строительства нужна свободная клетка пола."}
 	for w in workers:
@@ -1348,11 +1391,25 @@ func _complete_build(cell: Vector2i, mode: String, data: Dictionary = {}) -> voi
 	construction_audio_event.emit("construction_complete",cell)
 	_check_objective()
 
+func site_remaining_materials(cell: Vector2i) -> Vector3i:
+	var site:Dictionary=construction_sites.get(cell,{})
+	if site.is_empty():return Vector3i.ZERO
+	var delivered:int=site.delivered
+	var blocks:int=site.get("studs",0)
+	return Vector3i(maxi(0,site.ore-delivered),maxi(0,blocks-maxi(0,delivered-site.ore)),maxi(0,site.crystals-maxi(0,delivered-site.ore-blocks)))
+
+func cancel_construction(cell:Vector2i)->bool:
+	if finished or failed or not construction_sites.has(cell) or (fog_enabled and not revealed.has(cell)):return false
+	_cancel_site(cell)
+	_commit_stored_reserve()
+	return true
+
 func _cancel_site(cell: Vector2i) -> void:
 	var site: Dictionary = construction_sites[cell]
 	ore += site.ore
 	_change_stored_crystals(site.crystals)
 	studs += int(site.get("studs",0))
+	_invalidate_reclaim_preview()
 	construction_sites.erase(cell)
 	for w in workers:
 		if w.supply_site == cell:
@@ -1452,6 +1509,19 @@ func toggle_structure_power(cell: Vector2i) -> bool:
 
 # m02 starts without prebuilt paths. This recovery applies only to purchased
 # completed sections; the frontend scopes it to that campaign mission.
+func _invalidate_reclaim_preview() -> void:
+	if has_meta(RECLAIM_PREVIEW_META):remove_meta(RECLAIM_PREVIEW_META)
+
+
+func preview_training_road_reclaim(cell: Vector2i) -> bool:
+	if finished or failed or not roads.has(cell):return false
+	var cached:Array=get_meta(RECLAIM_PREVIEW_META,[])
+	if cached.size()==2 and cached[0]==cell:return cached[1]
+	var allowed:=can_reclaim_training_road(cell)
+	set_meta(RECLAIM_PREVIEW_META,[cell,allowed])
+	return allowed
+
+
 func can_reclaim_training_road(cell: Vector2i) -> bool:
 	if workshop_bay_owner(cell)!=cell or _is_pad_approach(cell) or _is_dock_approach(cell) or not classic_power or not staged_build or not roads.has(cell) or finished or failed or [structures,construction_sites].any(func(records): return records.keys().any(func(p): return (records[p].has("pad_facing") and p+records[p].pad_facing==cell) or (records[p].has("full_power_facing") and p+records[p].full_power_facing==cell) or (records[p].has("refinery_facing") and p+records[p].refinery_facing==cell) or (records[p].has("super_facing") and cell in [p+records[p].super_facing,p+records[p].super_facing+super_side(records[p].super_facing)]))):
 		return false
@@ -1507,6 +1577,7 @@ func _set_stored_reserve_enabled(enabled: bool) -> void:
 		remove_meta(STORED_RESERVE_META)
 
 func rehydrate_stored_reserve_power(enabled: bool) -> void:
+	_invalidate_reclaim_preview()
 	_set_stored_reserve_enabled(enabled)
 	if has_meta(STORED_RESERVE_META):
 		_update_power()
@@ -1529,6 +1600,8 @@ func _commit_stored_reserve() -> void:
 		_check_objective()
 
 func _update_power() -> void:
+	if not pending_repairs().is_empty() or parked_vehicles.values().any(func(rig):return rig.get("driver_requested",false)):_dirty=true
+	_invalidate_reclaim_preview()
 	# The Tool Store seeds network connectivity; in classic mode a connected
 	# Teleport Pad does not receive power until a Power Station joins that network.
 	_connected = {base: true}
@@ -1849,11 +1922,200 @@ func _tick_ferry(w: Dictionary) -> void:
 	message = "Rapid Rider доставил спасённого шахтёра к докам."
 	_check_objective()
 
+# Ship a paid aquatic hull into a free berth without inventing a sailor.
+func request_empty_rider(dock:Vector2i)->Vector2i:
+	if finished or failed or (not allowed_modes.is_empty() and not allowed_modes.has("vehicle_empty_rider")):return NONE
+	var b:Dictionary=structures.get(dock,{})
+	if b.get("kind")!="docks" or not b.get("powered",false) or (fog_enabled and not revealed.has(dock)) or not _has_powered_building("power_station") or not _has_powered_building("teleport_pad") or not _has_powered_building("tool_store"):
+		message="Для Rapid Rider нужны запитанные доки, электростанция, телеплощадка и склад."
+		return NONE
+	if dock==get_training_rider_dock():
+		message="В учебных доках используйте учебный Rapid Rider."
+		return NONE
+	var water:=_cargo_launch_water(dock)
+	if water==NONE or stranded.has(water) or workers.any(func(w):return w.state!="evacuated" and w.ferry_home==water and (w.vehicle in WATER_RETURNABLE or w.has("rapid_berth") or w.state=="launching")) or _route(base,dock,false,false,false,fog_enabled)==null:
+		message="Нужны свободная разведанная вода и сухой проход к докам."
+		return NONE
+	if not _pay(0,2):return NONE
+	parked_vehicles[water]={"kind":"rapid_rider","upgraded":false,"dock_origin":dock,"water_paid_crystals":2}
+	_dirty=true
+	message="Rapid Rider в доках без экипажа. Выберите катер и назначьте моряка."
+	_commit_stored_reserve()
+	vehicle_teleported.emit("teleport_vehicle",water)
+	empty_vehicle_arrived.emit(water)
+	return water
+
+func parked_board_role(rig:Dictionary)->String:
+	return "sailor" if rig.get("kind")=="rapid_rider" else "pilot" if rig.get("kind")=="tunnel_scout" else "driver"
+
+func parked_board_target(cell:Vector2i)->Vector2i:
+	var rig:Dictionary=parked_vehicles.get(cell,{})
+	return rig.get("dock_origin",cell)
+
+func _rider_board_powered(rig:Dictionary)->bool:
+	return rig.get("kind")!="rapid_rider" or structures.get(rig.get("dock_origin",NONE),{}).get("powered",false)
+
+# Separate shipment: a real paid hull exists without a worker, using the
+# already-supported persistent parking model. Keep the existing quick order.
+func request_empty_vehicle(pad:Vector2i,kind:String)->Vector2i:
+	if kind!="hover_scout" and not INDEPENDENT_VEHICLE_COSTS.has(kind):return NONE
+	var tool: String={"small_truck":"vehicle_empty_truck","small_digger":"vehicle_empty_digger","hover_scout":"vehicle_empty_scout","tunnel_scout":"vehicle_empty_tunnel","loader_dozer":"vehicle_empty_dozer","granite_grinder":"vehicle_empty_grinder"}[kind]
+	var model: String={"small_truck":"Самосвал","small_digger":"Small Digger","hover_scout":"Hover Scout","tunnel_scout":"Tunnel Scout","loader_dozer":"Loader Dozer","granite_grinder":"Granite Grinder"}[kind]
+	var cost: int=int(INDEPENDENT_VEHICLE_COSTS.get(kind,1))
+	if finished or failed or not vehicle_parking or (not allowed_modes.is_empty() and not allowed_modes.has(tool)):return NONE
+	var heavy:bool=kind in ["loader_dozer","granite_grinder"]
+	if heavy:pad=geology_apron_owner(pad)
+	var station:Dictionary=structures.get(pad,{})
+	if station.get("kind")!=("super_teleport" if heavy else "teleport_pad") or not station.get("powered",false) or (fog_enabled and not revealed.has(pad)) or not _has_powered_building("support_station"):
+		message=("Для пустого %s нужны запитанный супертелепорт и станция воздуха." % model) if heavy else "Для пустой машины нужны запитанная телеплощадка и станция воздуха."
+		return NONE
+	if kind in ["small_digger","tunnel_scout","loader_dozer","granite_grinder"] and not _has_powered_building("power_station"):
+		message="Для %s нужна действующая электростанция." % model
+		return NONE
+	if (kind=="tunnel_scout" and station.level<2) or (kind=="loader_dozer" and not _has_powered_building("teleport_pad",2)):
+		message="Для %s нужна запитанная телеплощадка II уровня." % model
+		return NONE
+	if kind=="granite_grinder" and not _classic_heavy_dependencies():
+		message="Для Granite Grinder нужны запитанные склад, телеплощадка I, электростанция и станция воздуха II."
+		return NONE
+	if workers.any(func(w):return w.state=="boarding" and w.boarding_cell==pad):
+		message="Телеплощадка занята, дождитесь посадки."
+		return NONE
+	var bay:=NONE
+	if heavy:
+		# The two-block Super Teleport deck uses its existing visual center
+		# and heading for an empty large vehicle, not an ordinary floor slot.
+		if not station.has("super_facing"):
+			message="Для пустой тяжёлой машины нужна полноценная площадка супертелепорта."
+			return NONE
+		var second:Vector2i=pad+super_side(station.super_facing)
+		var deck:Array=[pad,second]
+		if deck.any(func(c):return cells.get(c)!="floor" or (fog_enabled and not revealed.has(c)) or parked_vehicles.has(c) or piles.has(c) or _erosion_cells.has(c)) or workers.any(func(w):return w.state!="evacuated" and (w.cell in deck or w.target in deck or w.path.any(func(c):return c in deck))):
+			message="Освободите обе клетки платформы супертелепорта."
+			return NONE
+		if _route(base,pad,false,false,false,fog_enabled)==null:
+			message="Нет разведанного сухого прохода к платформе."
+			return NONE
+		bay=pad
+	else:
+		for d in DIRECTIONS:
+			var candidate:Vector2i=pad+d
+			if cells.get(candidate,"") not in ["floor","rubble"] or (fog_enabled and not revealed.has(candidate)) or structures.has(candidate) or construction_sites.has(candidate) or parked_vehicles.has(candidate) or piles.has(candidate) or stranded.has(candidate) or recharge_cells.has(candidate) or _erosion_cells.has(candidate) or _is_pad_approach(candidate) or _is_dock_approach(candidate) or geology_apron_owner(candidate)!=candidate or refinery_back_owner(candidate)!=candidate or experimental_plant_body_owner(candidate)!=candidate or workshop_bay_owner(candidate)!=candidate:continue
+			if workers.any(func(w):return w.cell==candidate or w.target==candidate or candidate in w.path):continue
+			if _route(pad,candidate,false,false,false,fog_enabled)==null:continue
+			bay=candidate;break
+		if bay==NONE:
+			message="Нет свободной разведанной клетки для пустой машины возле площадки."
+			return NONE
+	if not _pay(0,cost):return NONE
+	parked_vehicles[bay]={"kind":kind,"upgraded":false,"vehicle_paid_crystals":cost}
+	if INDEPENDENT_VEHICLE_COSTS.has(kind):parked_vehicles[bay]["independent_driver"]=true
+	if heavy:parked_vehicles[bay]["on_super_pad"]=true
+	_dirty=true
+	message="%s доставлен без экипажа. Выберите машину и назначьте %s." % [model,"пилота" if kind=="tunnel_scout" else "водителя"]
+	_commit_stored_reserve()
+	vehicle_teleported.emit("teleport_vehicle",bay)
+	empty_vehicle_arrived.emit(bay)
+	return bay
+
+func has_independent_driver_request(cell:Vector2i)->bool:
+	var rig:Dictionary=parked_vehicles.get(cell,{})
+	return rig.get("kind")=="rapid_rider" or rig.get("kind")=="hover_scout" or (INDEPENDENT_VEHICLE_COSTS.has(rig.get("kind","")) and rig.get("independent_driver",false))
+
+func request_empty_vehicle_driver(cell:Vector2i)->void:
+	var rig:Dictionary=parked_vehicles.get(cell,{})
+	if finished or failed or not has_independent_driver_request(cell) or (fog_enabled and not revealed.has(cell)):return
+	if rig.get("driver_requested",false):
+		rig.erase("driver_requested")
+		_dirty=true
+		message="Запрос моряка отменён." if rig.kind=="rapid_rider" else "Запрос пилота отменён." if rig.kind=="tunnel_scout" else "Запрос водителя отменён."
+		return
+	if workers.any(func(w):return w.state=="boarding_parked" and w.target==cell):return
+	rig["driver_requested"]=true
+	_dispatch_empty_vehicle_drivers()
+	_dirty=true
+	if rig.get("driver_requested",false):message=("Моряк" if rig.kind=="rapid_rider" else "Пилот" if rig.kind=="tunnel_scout" else "Водитель")+" в очереди; при необходимости шахтёр пройдёт обучение."
+
+func _dispatch_empty_vehicle_drivers()->void:
+	var pending:Dictionary={}
+	for cell in parked_vehicles:
+		var rig:Dictionary=parked_vehicles[cell]
+		if not rig.get("driver_requested",false):continue
+		if workers.any(func(w):return w.state=="boarding_parked" and w.target==cell):
+			rig.erase("driver_requested")
+			continue
+		if not _rider_board_powered(rig):continue
+		var role: String=parked_board_role(rig)
+		var candidate:=-1
+		var best=null
+		for i in workers.size():
+			var w:Dictionary=workers[i]
+			if w.state!="idle" or w.vehicle!="" or not w.get(role,false) or not w.cargo.is_empty() or not w.cargo_units.is_empty() or w.has("rapid_berth"):continue
+			var route=_route(w.cell,parked_board_target(cell),false,false,false,fog_enabled)
+			if route!=null and (best==null or route.size()<best.size()):
+				best=route;candidate=i
+		if candidate>=0:
+			request_parked_board(candidate,cell)
+			if workers[candidate].state=="boarding_parked":rig.erase("driver_requested")
+		else:pending[role]=true
+	for role:String in pending:
+		if workers.any(func(w):return w.state!="evacuated" and (w.get(role,false) or w.state=="training_"+role)):continue
+		if not workers.any(func(w):return w.state=="idle" and w.vehicle=="" and not w.get(role,false)):continue
+		var school: String="docks" if role=="sailor" else "teleport_pad" if role=="pilot" else "support_station"
+		for station in structures:
+			if structures[station].kind!=school or not structures[station].powered or (fog_enabled and not revealed.has(station)):continue
+			var prior_message:=message
+			_train_role(station,role)
+			if workers.any(func(w):return w.state=="training_"+role):break
+			message=prior_message
+
+func parked_return_value(cell:Vector2i)->int:
+	var rig:Dictionary=parked_vehicles.get(cell,{})
+	return int(rig.get("water_paid_crystals",0)) if rig.get("kind")=="rapid_rider" else int(rig.get("vehicle_paid_crystals",0)) if has_independent_driver_request(cell) else 0
+
+func empty_vehicle_return_site(cell:Vector2i)->Vector2i:
+	if parked_return_value(cell)<=0 or finished or failed or (fog_enabled and not revealed.has(cell)) or workers.any(func(w):return w.cell==cell or w.target==cell and w.state=="boarding_parked"):
+		return NONE
+	var rig:Dictionary=parked_vehicles[cell]
+	if rig.kind=="rapid_rider":
+		return _water_return_berth_site(cell).get("land",NONE)
+	if rig.get("on_super_pad",false):
+		var pad:Dictionary=structures.get(cell,{})
+		if pad.get("kind")!="super_teleport" or not pad.has("super_facing"):return NONE
+		var facing:Vector2i=pad.super_facing
+		var side:=cell+super_side(facing)
+		if workers.any(func(w):return w.cell==side):return NONE
+		# Leave return crystals on one of the existing foreground ground roads,
+		# not inside the two-cell building where loose piles are invalid.
+		for tile in [cell+facing,side+facing]:
+			if cells.get(tile) not in ["floor","rubble"] or (fog_enabled and not revealed.has(tile)) or not roads.has(tile) or _erosion_cells.has(tile) or structures.has(tile) or construction_sites.has(tile) or piles.has(tile) or parked_vehicles.has(tile) or recharge_cells.has(tile) or stranded.has(tile) or workers.any(func(w):return w.cell==tile):continue
+			if geology_apron_owner(tile)!=tile or refinery_back_owner(tile)!=tile or experimental_plant_body_owner(tile)!=tile or workshop_bay_owner(tile)!=tile:continue
+			return tile
+		return NONE
+	return cell if cells.get(cell,"") in ["floor","rubble"] and not _erosion_cells.has(cell) and not piles.has(cell) else NONE
+
+func can_return_empty_vehicle(cell:Vector2i)->bool:
+	return empty_vehicle_return_site(cell)!=NONE
+
+func request_return_empty_vehicle(cell:Vector2i)->bool:
+	var pile_cell:=empty_vehicle_return_site(cell)
+	if pile_cell==NONE:return false
+	var count:=parked_return_value(cell)
+	parked_vehicles.erase(cell)
+	piles[pile_cell]={"ore":0,"crystal":count,"return_crystal":count}
+	_dirty=true
+	message="Пустая машина возвращена. Кристаллы остаются на земле."
+	vehicle_teleported.emit("teleport_depart",cell)
+	return true
+
 func _order_vehicle(cell: Vector2i, vehicle: String) -> void:
 	var classic_grinder:=classic_grinder_delivery() and vehicle=="granite_grinder"
 	var classic_heavy:bool=classic_grinder_delivery() and vehicle in ["granite_grinder","chrome_crusher","large_laser_cutter"]
 	var heavy:=classic_grinder or vehicle in ["loader_dozer","chrome_crusher","large_laser_cutter"]
 	if heavy:cell=geology_apron_owner(cell)
+	if heavy and parked_vehicles.has(cell):
+		message="Сначала освободите посадочную площадку."
+		return
 	var pad: Dictionary = structures.get(cell, {})
 	var kind := "super_teleport" if heavy else "teleport_pad"
 	if pad.get("kind", "") != kind or not pad.get("powered", false):
@@ -2014,7 +2276,7 @@ func toggle_job(cell: Vector2i) -> void:
 		elif tile == "lava":
 			message = "По лаве нельзя пройти."
 		return
-	if _wall_being_reinforced(cell):
+	if _wall_being_reinforced(cell) or cell in pending_wall_braces():
 		message = "Сначала отмените укрепление стены (H)."
 		return
 	if workers.any(func(w): return w.state == "dozer_clearing" and w.target == cell):
@@ -2030,14 +2292,25 @@ func toggle_job(cell: Vector2i) -> void:
 		message = "Задание отменено."
 	else:
 		queued.append(cell)
-		message = "Задание добавлено."
+		_acknowledge_drill_order("Задание добавлено.", "clear" if tile=="rubble" else "dig")
 	_dirty = true
+
+const RUBBLE_PAUSED := "В очереди: расчистка завалов на паузе."
+const DIG_PAUSED := "В очереди: бурение выключено."
+
+func _acknowledge_drill_order(normal: String, kind := "dig") -> void:
+	if job_enabled(kind):
+		message = normal
+	# Keep urgent field reports in the main message strip; the paused
+	# category remains readable independently on the priorities tab.
+	elif not (message.to_lower().contains("обвал") or message.contains("спасён")):
+		message = RUBBLE_PAUSED if kind=="clear" else DIG_PAUSED
 
 func _toggle_blast(cell: Vector2i) -> void:
 	if not cells.get(cell, "") in ["dirt","wall", "hard_rock"]:
 		message = "Заряд можно назначить только на обычную или твёрдую стену."
 		return
-	if _wall_being_reinforced(cell):
+	if _wall_being_reinforced(cell) or cell in pending_wall_braces():
 		message = "Сначала отмените укрепление стены (H)."
 		return
 	var cancel := blast_cells.has(cell)
@@ -2051,7 +2324,7 @@ func _toggle_blast(cell: Vector2i) -> void:
 	blast_cells[cell] = true
 	queued.append(cell)
 	_dirty = true
-	message = "Назначено задание с зарядом. Нужен пеший шахтёр."
+	_acknowledge_drill_order("Назначено задание с зарядом. Нужен пеший шахтёр.")
 
 func site_barrier_priority_available()->bool:
 	return has_meta(SITE_BARRIER_META)
@@ -2093,7 +2366,7 @@ func toggle_resource_collection(kind: String) -> void:
 func reset_resource_priority() -> void:
 	if finished or failed:
 		return
-	resource_priority = {"first":"map","crystal_enabled":true,"ore_enabled":true}
+	resource_priority.merge({"first":"map","crystal_enabled":true,"ore_enabled":true},true)
 	_dirty = true
 
 func _automatic_resource_passes() -> Array:
@@ -2144,9 +2417,14 @@ func _mark_collection(cell: Vector2i, cancel: bool) -> void:
 		_paused_piles.erase(cell)
 		priority_order.push_front(cell)
 		message = "Сбор ресурсов получил приоритет."
+		# Explicit player order only. Keep the priority so it takes effect when the
+		# gallery opens. Never run this search from a frame or cursor update.
+		if _route(cell,base,false,false,false,fog_enabled)==null:
+			message = "Сбор назначен. Нужен проход к складу."
 	_dirty = true
 
 func _idle(w: Dictionary) -> void:
+	if w.vehicle.is_empty():w.erase("mounted_yaw_deg")
 	w.erase("ice_escape")
 	w.erase("personal_pickup")
 	w.state = "rapid_cargo_wait" if w.has("rapid_cargo") else "idle"
@@ -2156,8 +2434,17 @@ func _idle(w: Dictionary) -> void:
 	w.progress = 0.0
 	_dirty = true
 
+# Shared by the pedestrian tick and planner: entering a tile determines speed.
+func _foot_speed(terrain: int, carrying: bool) -> float:
+	if work_tempo == PcTempo.STANDARD:
+		return PcTempo.walking_sim_tiles_per_second(carrying,terrain == -1,maxi(0,terrain))
+	return SPEED * (0.45 / (1.0 + 0.2 * (terrain - 1)) if terrain > 0 else 1.0)
+
+func _foot_terrain(cell: Vector2i) -> int:
+	return int(rubble_depth.get(cell,1)) if cells[cell] == "rubble" else -1 if roads.has(cell) else 0
+
 # Empty route = already there; null = unreachable. Mining stops one tile short.
-func _route(start: Vector2i, end: Vector2i, adjacent: bool, water_only := false, allow_lava := false, seen_only := false, allow_flight := false):
+func _route(start: Vector2i, end: Vector2i, adjacent: bool, water_only := false, allow_lava := false, seen_only := false, allow_flight := false, foot: Dictionary = {}):
 	var walkable := ["water"] if water_only else ["floor", "base", "rubble"]
 	var blocked := experimental_plant_body_owners(structures, construction_sites) if not water_only and not allow_flight else {}
 	if not water_only and not allow_flight:
@@ -2169,6 +2456,45 @@ func _route(start: Vector2i, end: Vector2i, adjacent: bool, water_only := false,
 	if not cells.get(start, "") in walkable:
 		return null
 	var pad_fronts:=_land_entrances() if not water_only and not allow_flight else {}
+	# Only actor-aware foot orders get time-weighted edges. The older BFS
+	# still handles vehicles, emergency routes and pure connectivity queries.
+	if not foot.is_empty() and foot.vehicle == "" and (not rubble_depth.is_empty() or (work_tempo == PcTempo.STANDARD and not roads.is_empty())):
+		var times: Array[int] = [0]
+		var buckets := {0:[start]}
+		var arrival := {start:0}
+		var came_from := {start:NONE}
+		var step_cache := {}
+		while not times.is_empty():
+			var time: int = times.pop_back()
+			var layer: Array = buckets[time]
+			buckets.erase(time)
+			for current: Vector2i in layer:
+				if arrival[current] != time: continue
+				if (current == end and not adjacent) or (adjacent and (current-end).length_squared() == 1):
+					var result := []
+					while current != start:
+						result.append(current)
+						current = came_from[current]
+					result.reverse()
+					return result
+				for d in DIRECTIONS:
+					var n: Vector2i = current+d
+					if not cells.get(n,"") in walkable or blocked.has(n) or (seen_only and not revealed.has(n)) or (not pad_fronts.is_empty() and not _pad_edge_allowed(pad_fronts,current,n)): continue
+					var terrain := _foot_terrain(n)
+					if not step_cache.has(terrain):
+						var speed := _foot_speed(terrain,not foot.cargo.is_empty())
+						step_cache[terrain] = ceili(1./(speed*STEP))
+					var next_time: int = time+int(step_cache[terrain])
+					if next_time >= int(arrival.get(n,2147483647)): continue
+					arrival[n] = next_time
+					came_from[n] = current
+					if not buckets.has(next_time):
+						# Descending priorities let the minimum pop in O(1);
+						# all cells with the same arrival tick retain FIFO order.
+						buckets[next_time] = []
+						times.insert(times.bsearch_custom(next_time,func(x:int,y:int):return x>y),next_time)
+					buckets[next_time].append(n)
+		return null
 	var frontier := [start]
 	var parent := {start: NONE}
 	var cursor := 0
@@ -2188,9 +2514,36 @@ func _route(start: Vector2i, end: Vector2i, adjacent: bool, water_only := false,
 				parent[n] = p
 	return null
 
+const JOB_BITS := {"dig":1,"build":2,"haul":4,"clear":8}
+
+func job_enabled(kind: String) -> bool:
+	return JOB_BITS.has(kind) and (int(resource_priority.get("paused_jobs",0)) & int(JOB_BITS[kind])) == 0
+
+func adjust_job(action: String, kind: String = "") -> void:
+	if finished or failed: return
+	if action == "reset":
+		resource_priority.erase("legacy_mixed_orders")
+		job_order.assign(["dig","clear","build","haul"])
+		resource_priority.erase("paused_jobs")
+	elif kind in JOB_BITS and kind in job_order:
+		if action == "toggle":
+			var mask := int(resource_priority.get("paused_jobs",0)) ^ int(JOB_BITS[kind])
+			if mask: resource_priority["paused_jobs"] = mask
+			else: resource_priority.erase("paused_jobs")
+		elif action in ["up","down"]:
+			var pos := job_order.find(kind)
+			var next := clampi(pos + (-1 if action == "up" else 1),0,job_order.size()-1)
+			if pos!=next:resource_priority.erase("legacy_mixed_orders")
+			job_order[pos] = job_order[next]
+			job_order[next] = kind
+		else: return
+	else: return
+	_dirty = true
+
 func prioritize_job(kind: String) -> void:
 	if finished or failed or not job_order.has(kind):
 		return
+	if job_order.front()!=kind:resource_priority.erase("legacy_mixed_orders")
 	job_order.erase(kind)
 	job_order.push_front(kind)
 	_dirty = true
@@ -2200,14 +2553,26 @@ func _dispatch() -> void:
 	for w in workers:
 		if w.state == "cargo_waiting":
 			_send_pile_cargo_home(w)
+	# A marked pile still claims the rest of the crew. On the introductory
+	# construction mission one free builder may take an already-paid job first;
+	# never interrupt collectors or reserve unavailable barrier work.
+	if job_enabled("build") and share_builder_with_collection and not priority_order.is_empty() and not construction_sites.is_empty() and job_order.find("build")<job_order.find("haul") and not workers.any(func(w): return w.supply_site!=NONE):
+		_dispatch_construction(true)
 	_dispatch_collection(priority_order)
 	_dispatch_spent_crystals()
 	_dispatch_recovery()
 	_dispatch_ferry()
+	_dispatch_repairs()
+	_dispatch_braces()
+	_dispatch_empty_vehicle_drivers()
+	# Authentic neutral old desks intertwined wall and shovel orders FIFO.
+	# Preserve that tie until the player explicitly changes the ranking.
+	var mixed := bool(resource_priority.get("legacy_mixed_orders",false)) and job_enabled("dig") and job_enabled("clear")
 	for kind in job_order:
+		if not job_enabled(kind): continue
 		match kind:
-			"dig":
-				_dispatch_digging()
+			"dig","clear":
+				if not mixed or kind=="dig":_dispatch_digging("mixed" if mixed else kind)
 			"build":
 				_dispatch_construction()
 			"haul":
@@ -2286,6 +2651,7 @@ func _yield_staged_seam(w: Dictionary, target: Vector2i) -> void:
 	w.progress = 0.0
 	_dirty = true
 	if remaining == 0:
+		_erase_pending_brace(target)
 		reinforced_walls.erase(target)
 		collapse_sources.erase(target)
 		_add_rubble(target)
@@ -2302,42 +2668,82 @@ func _assign_drill(w: Dictionary, target: Vector2i, path: Array) -> void:
 	w.path = path
 	w.state = "moving"
 
-func _dispatch_digging() -> void:
+const DIG_WAIT := "Задание в очереди: подходящий шахтёр занят."
+
+func _drill_qualified(w:Dictionary,target:Vector2i,check_tool:=true) -> bool:
+	if not _relay_machine_matches(target,w.vehicle) or ((staged_seam_remaining(target)>0 or assisted_drill_work.has(target)) and w.vehicle!="") or w.vehicle in ["small_truck","hover_scout","tunnel_scout","loader_dozer","small_laser_cutter","large_laser_cutter"]: return false
+	if blast_cells.has(target): return w.vehicle=="" and (not strict_explosives_training or w.get("explosives_expert",false))
+	if cells[target]=="hard_rock" and w.vehicle=="": return false
+	return not check_tool or not strict_tools or w.vehicle!="" or w.get("tools",[]).has("shovel" if cells[target]=="rubble" else "drill")
+
+func _drill_order_hint(target:Vector2i) -> String:
+	if fog_enabled and not revealed.has(target): return "Задание в очереди."
+	var eligible := false
+	var needs_tool := false
+	for w in workers:
+		if w.state == "evacuated": continue
+		if not _drill_qualified(w,target):
+			needs_tool = needs_tool or _drill_qualified(w,target,false)
+			continue
+		eligible = true
+		# No promise of a future route; a current worker can be committed
+		# to cargo, a personal order or another job. Never interrupt it.
+		if w.state != "idle" and _route(w.cell,target,true,false,false,fog_enabled)!=null: return DIG_WAIT
+	if eligible: return "Нет разведанного прохода. Пробурите соседние стены."
+	if blast_cells.has(target): return "Для задания с зарядом нужен обученный пеший шахтёр." if strict_explosives_training else "Для задания с зарядом нужен пеший шахтёр."
+	if cells[target]=="hard_rock": return "Для твёрдой породы нужен Small Digger."
+	if needs_tool: return "Для расчистки нужна лопата." if cells[target]=="rubble" else "Для бурения нужен бур."
+	return "Нет подходящего исполнителя для этого задания."
+
+func _dispatch_digging(kind:String) -> void:
 	var claimed := {}
 	for w in workers:
 		if w.target != NONE:
 			claimed[w.target] = true
+	# Do not reorder or consume queued commands here. Only assign matching
+	# unclaimed work to free, suitably equipped workers.
 	for target in queued:
-		if claimed.has(target):
+		if claimed.has(target) or (kind!="mixed" and (cells.get(target)=="rubble")!=(kind=="clear")):
 			continue
 		var nearest: Dictionary = {}
 		var best = null
+		# Keep existing arbitration with machines and special orders. Refine
+		# only an ordinary pedestrian wall assignment, before anyone claims it.
+		var compare_foot: bool = cells[target] in ["dirt", "wall", "ore", "crystal"] and not blast_cells.has(target) and not assisted_drill_work.has(target) and staged_seam_remaining(target) == 0 and (not rubble_depth.is_empty() or (work_tempo == PcTempo.STANDARD and not roads.is_empty()))
+		var eligible_foot: Array[Dictionary] = []
 		for w in workers:
-			if not _relay_machine_matches(target, w.vehicle) or ((staged_seam_remaining(target) > 0 or assisted_drill_work.has(target)) and w.vehicle != "") or w.state != "idle" or w.vehicle in ["small_truck", "hover_scout", "tunnel_scout", "loader_dozer", "small_laser_cutter", "large_laser_cutter"]:
-				continue
-			if blast_cells.has(target):
-				if w.vehicle != "" or (strict_explosives_training and not w.get("explosives_expert", false)):
-					continue
-			elif cells[target] == "hard_rock" and w.vehicle == "":
-				continue
-			if strict_tools and w.vehicle == "" and not blast_cells.has(target):
-				var tool := "shovel" if cells[target] == "rubble" else "drill"
-				if not w.get("tools", []).has(tool):
-					continue
+			if w.state != "idle" or not _drill_qualified(w,target): continue
 			var path = _seam_work_route(w.cell, target) if staged_seam_remaining(target) > 0 else _route(w.cell, target, true)
+			if compare_foot and path != null and w.vehicle == "" and w.cargo.is_empty():
+				eligible_foot.append(w)
 			if path != null and (best == null or path.size() < best.size()):
 				nearest = w
 				best = path
+		if best != null and nearest.vehicle == "" and not eligible_foot.is_empty():
+			best = null  # No seen approach means no pedestrian claim this pass.
+			var fastest := 2147483647
+			for candidate in eligible_foot:
+				var approach = _route(candidate.cell,target,true,false,false,fog_enabled,false,candidate)
+				if approach == null: continue
+				var ticks := 0
+				for step_cell: Vector2i in approach:
+					ticks += ceili(1.0 / (_foot_speed(_foot_terrain(step_cell),false) * STEP))
+				if ticks < fastest:  # Stable crew order on identical arrival tick.
+					fastest = ticks
+					nearest = candidate
+					best = approach
 		if best != null:
 			_assign_drill(nearest, target, best)
 			claimed[target] = true
-	if not queued.is_empty() and claimed.is_empty():
-		if not blast_cells.is_empty() and not workers.any(func(w): return w.vehicle == ""):
-			message = "Для задания с зарядом нужен пеший шахтёр."
-		elif queued.any(func(p): return cells[p] == "hard_rock" and not blast_cells.has(p)) and not workers.any(func(w): return w.vehicle in ["small_digger", "granite_grinder", "chrome_crusher"]):
-			message = "Для твёрдой породы нужен Small Digger."
-		else:
-			message = "Нет прохода. Пробурите соседние стены."
+	# Respond to the newly issued order only. A later dispatch, survey or
+	# landslide must not replace a more important notification.
+	if not queued.is_empty():
+		var requested: Vector2i = queued.back()
+		if kind!="mixed" and (cells.get(requested)=="rubble")!=(kind=="clear"):return
+		if message in [DIG_WAIT,DIG_PAUSED,RUBBLE_PAUSED] and workers.any(func(w): return w.target == requested and w.state in ["moving","digging"]):
+			message = "Шахтёр приступил к заданию."
+		elif not claimed.has(requested) and message in [DIG_PAUSED,RUBBLE_PAUSED,"Задание добавлено.","Назначено задание с зарядом. Нужен пеший шахтёр."]:
+			message = _drill_order_hint(requested)
 
 
 func _available_pile(cell: Vector2i) -> Dictionary:
@@ -2363,7 +2769,7 @@ func request_pickup(index: int, cell: Vector2i) -> bool:
 	var kind := _pile_pick_kind(_available_pile(cell),"",false)
 	if kind.is_empty() or _route(cell,base,false,false,false,fog_enabled) == null:
 		return false
-	var path = _route(w.cell,cell,false,false,false,fog_enabled)
+	var path = _route(w.cell,cell,false,false,false,fog_enabled,false,w)
 	if path == null:
 		return false
 	# Reserve one unit, not the entire pile. Team priorities remain independent.
@@ -2440,14 +2846,23 @@ func _dispatch_collection(order: Array, category := "", automatic := false) -> v
 			for w in workers:
 				if (truck_exercise and w.vehicle != "small_truck") or w.state != "idle" or (w.vehicle=="loader_dozer" and not dozer_has_cargo_kit(w)) or w.vehicle in ["hover_scout", "tunnel_scout", "chrome_crusher", "small_laser_cutter", "large_laser_cutter"]:
 					continue
-				var path = _route(w.cell, cell, false)
+				var path = _route(w.cell, cell, false,false,false,fog_enabled and w.vehicle=="")
 				if path != null and (best == null or path.size() < best.size()):
 					nearest = w
 					best = path
 			if best == null:
 				break
+			if nearest.vehicle == "":
+				best = _route(nearest.cell,cell,false,false,false,fog_enabled,false,nearest)
+				if best == null: break
 			stock[kind] -= 1
 			_assign_pile(nearest,cell,kind,best)
+
+func truck_loading_remaining(w: Dictionary) -> float:
+	# Cargo orders have no other progress meter. Reuse its saved 0..1 field
+	# so previous saves (zero) drive off normally; a mid-contact save resumes.
+	if w.vehicle!="small_truck" or w.cargo_units.is_empty() or w.state not in ["collecting","hauling","cargo_waiting"]: return 0.0
+	return clampf(float(w.progress),0.0,1.0)
 
 func _pickup_pile(w: Dictionary) -> void:
 	var cell: Vector2i = w.pile_cell
@@ -2475,7 +2890,10 @@ func _pickup_pile(w: Dictionary) -> void:
 		_paused_piles.erase(cell)
 	w.cargo_units.append(kind)
 	w.cargo = w.cargo_units[0]
-	resource_handled.emit("pickup_" + kind,cell)
+	if w.vehicle=="small_truck":w.progress=1.0
+	# The resource has actually left the pile and entered this carrier.
+	# Replace the hand contact, don't layer it beneath the metal bed sound.
+	resource_handled.emit(("truck_load_" if w.vehicle=="small_truck" else "pickup_") + kind,cell)
 	w.state = "hauling" # The old collection reservation no longer applies.
 	var capacity:int=2 if dozer_has_cargo_kit(w) else (UPGRADED_TRUCK_CAPACITY if w.get("vehicle_upgraded",false) else TRUCK_CAPACITY) if w.vehicle=="small_truck" else 1
 	if w.cargo_units.size()<capacity and _route_truck_to_next_pile(w):
@@ -2523,7 +2941,7 @@ func _assign_pile(w: Dictionary, cell: Vector2i, kind: String, path: Array) -> v
 	w.state = "collecting"
 
 func _send_pile_cargo_home(w: Dictionary) -> void:
-	var home = _route(w.cell, base, false)
+	var home = _route(w.cell,base,false,false,false,fog_enabled and w.vehicle=="",false,w)
 	if home == null:
 		w.state = "cargo_waiting"
 		w.path = []
@@ -2531,7 +2949,7 @@ func _send_pile_cargo_home(w: Dictionary) -> void:
 		w.state = "hauling"
 		w.path = home
 
-func _dispatch_construction() -> void:
+func _dispatch_construction(one_foot_only := false) -> void:
 	for cell in construction_sites:
 		var site: Dictionary = construction_sites[cell]
 		var stud_end: int = site.ore + int(site.get("studs", 0))
@@ -2548,7 +2966,7 @@ func _dispatch_construction() -> void:
 			var nearest: Dictionary = {}
 			var best = null
 			for w in workers:
-				if w.state != "idle" or w.vehicle in ["hover_scout", "tunnel_scout", "loader_dozer", "chrome_crusher", "small_laser_cutter", "large_laser_cutter"]:
+				if w.state != "idle" or (one_foot_only and w.vehicle!="") or w.vehicle in ["hover_scout", "tunnel_scout", "loader_dozer", "chrome_crusher", "small_laser_cutter", "large_laser_cutter"]:
 					continue
 				if (site.has("studs") or need_barriers>0) and not w.vehicle.is_empty():
 					continue
@@ -2561,6 +2979,7 @@ func _dispatch_construction() -> void:
 			nearest.supply_site = cell
 			nearest.state = "supply_pickup"
 			nearest.path = best
+			if one_foot_only:return
 
 func _tick_construction(w: Dictionary) -> void:
 	var cell: Vector2i = w.supply_site
@@ -2577,19 +2996,28 @@ func _tick_construction(w: Dictionary) -> void:
 		for outbound in workers:
 			if outbound.state == "supply_deliver" and outbound.supply_site == cell and outbound.cell == base 					and Vector2(outbound.pos).distance_squared_to(Vector2(base)) < 0.39 * 0.39:
 				return
-		var path = _route(base, cell, false)
-		if path == null:
-			w.supply_site = NONE
+		var material:String
+		if int(site.get("barriers_placed",CONSTRUCTION_BARRIER_COUNT))<CONSTRUCTION_BARRIER_COUNT:
+			material="barrier"
+		elif site.delivered < site.ore:
+			material = "ore"
+		elif site.delivered < site.ore + int(site.get("studs",0)):
+			material = "stud"
+		else:
+			material = "crystal"
+		# Route the loaded walk with the same known terrain and cargo speeds
+		# as physical movement. Do not mark the cargo as carried until a
+		# path exists; vehicles keep their prior planner and traversal rules.
+		var path
+		if w.vehicle.is_empty():
+			path=_route(base,cell,false,false,false,fog_enabled,false,{"vehicle":"","cargo":material})
+		else:
+			path=_route(base,cell,false)
+		if path==null:
+			w.supply_site=NONE
 			_idle(w)
 			return
-		if int(site.get("barriers_placed",CONSTRUCTION_BARRIER_COUNT))<CONSTRUCTION_BARRIER_COUNT:
-			w.cargo="barrier"
-		elif site.delivered < site.ore:
-			w.cargo = "ore"
-		elif site.delivered < site.ore + int(site.get("studs",0)):
-			w.cargo = "stud"
-		else:
-			w.cargo = "crystal"
+		w.cargo=material
 		w.state = "supply_deliver"
 		w.path = path
 		w.progress = 0.0
@@ -2720,6 +3148,7 @@ func _tick_erosion() -> void:
 		roads.erase(cell)
 		if construction_sites.has(cell):
 			_cancel_site(cell)
+	erosion_front_breached.emit(burn)
 	_update_power()
 	for w in workers:
 		if w.state != "evacuated":
@@ -2777,7 +3206,8 @@ func _erosion_replan_worker(w: Dictionary, burned: Array[Vector2i]) -> void:
 			else:
 				w.path = route
 		"direct_move", "fetching_tool", "upgrading_belt", "boarding_parked":
-			var route = _route(w.cell, w.target, false, false, false, fog_enabled)
+			var goal:Vector2i=parked_board_target(w.target) if w.state=="boarding_parked" else w.target
+			var route = _route(w.cell, goal, false, false, false, fog_enabled)
 			if route == null:
 				w.erase("tool_pending")
 				_idle(w)
@@ -3614,17 +4044,18 @@ func _apply_request_stationary_mining_pulse(station: Vector2i, target: Vector2i)
 			return false
 		charge = stationary_mining_capacity(station)
 	structures[station]["mining_pulses"] = charge - 1
+	_erase_pending_brace(target)
 	reinforced_walls.erase(target)
 	collapse_sources.erase(target)
 	cells[target] = "floor"
-	if excavation_rubble:
+	if _leaves_rubble(target):
 		_add_rubble(target)
 	if tile in ["ore", "crystal"]:
 		piles[target] = {"ore":int(tile == "ore"), "crystal":int(tile == "crystal")}
 		if tile == "crystal":
 			crystal_excavated.emit(target)
 	mechanism_audio_event.emit("mining_pulse_station",station)
-	message = "Горный лазер обработал породу."
+	message = _loose_mineral_message(tile) if tile in ["ore", "crystal"] else "Горный лазер обработал породу."
 	_dirty = true
 	_recruit_reachable()
 	_check_objective()
@@ -3662,10 +4093,11 @@ func _apply_request_crusher_beam(worker_index: int, cell: Vector2i) -> bool:
 			return false
 		pulses = 2 if w.vehicle == "small_laser_cutter" else 4
 	w["crusher_pulses"] = pulses - 1
+	_erase_pending_brace(cell)
 	reinforced_walls.erase(cell)
 	collapse_sources.erase(cell)
 	cells[cell] = "floor"
-	if excavation_rubble:
+	if _leaves_rubble(cell):
 		_add_rubble(cell)
 	mechanism_audio_event.emit("mining_pulse_mobile",w.cell)
 	message = "Горный импульс открыл проход."
@@ -3754,26 +4186,31 @@ func _tick_reinforcement() -> void:
 	reinforcement_arrived.emit(cell,bay,workers.size() - 1)
 
 func request_parked_board(worker_index: int, cell: Vector2i) -> void:
-	if not vehicle_parking or finished or failed or worker_index < 0 or worker_index >= workers.size():
+	if finished or failed or worker_index < 0 or worker_index >= workers.size():
 		return
 	var w: Dictionary = workers[worker_index]
 	var rig: Dictionary = parked_vehicles.get(cell, {})
+	if not vehicle_parking and rig.get("kind")!="rapid_rider":return
 	if rig.is_empty() or (fog_enabled and not revealed.has(cell)) or w.state != "idle" or w.vehicle != "" or w.has("rapid_berth") or not w.cargo.is_empty() or not w.cargo_units.is_empty():
 		message = "Нужен свободный пеший шахтёр и разведанная машина."
+		return
+	if rig.kind=="rapid_rider" and (not w.get("sailor",false) or not _rider_board_powered(rig)):
+		message="Для Rapid Rider нужны обученный моряк и запитанные доки."
 		return
 	if rig.kind == "tunnel_scout" and not w.get("pilot", false):
 		message = "Для Tunnel Scout нужен обученный пилот."
 		return
-	if rig.kind != "tunnel_scout" and (strict_driver or rig.kind in ["hover_scout", "loader_dozer"] or (classic_grinder_delivery() and rig.kind=="granite_grinder")) and not w.get("driver", false):
+	if rig.kind not in ["tunnel_scout","rapid_rider"] and (strict_driver or rig.get("independent_driver",false) or rig.kind in ["hover_scout", "loader_dozer"] or (classic_grinder_delivery() and rig.kind=="granite_grinder")) and not w.get("driver", false):
 		message = "Для этой машины нужен водитель."
 		return
 	if workers.any(func(other): return other.state == "boarding_parked" and other.target == cell):
 		message = "К этой машине уже идёт шахтёр."
 		return
-	var path = _route(w.cell, cell, false, false, false, fog_enabled)
+	var path = _route(w.cell, parked_board_target(cell), false, false, false, fog_enabled)
 	if path == null:
 		message = "К машине нет разведанного сухого прохода."
 		return
+	rig.erase("driver_requested")
 	w.state = "boarding_parked"
 	w.target = cell
 	w.path = path
@@ -3785,7 +4222,7 @@ func vehicle_return_value(worker_index: int) -> int:
 	var w: Dictionary = workers[worker_index]
 	if water_vehicle_return_kind(worker_index):
 		return int(w.get("water_paid_crystals",0))
-	if w.get("recovery_rig",false) or not RETURNABLE.has(w.vehicle):
+	if w.get("recovery_rig",false) or (not RETURNABLE.has(w.vehicle) and not (w.vehicle=="tunnel_scout" and w.get("independent_driver",false))):
 		return 0
 	return int(w.get("vehicle_paid_crystals",0))
 
@@ -3803,6 +4240,9 @@ func _water_return_site(w:Dictionary)->Dictionary:
 	var water:Vector2i=w.get("rapid_berth",w.cell)
 	if w.state!="idle" or w.stun>0.0 or not w.cargo.is_empty() or not w.cargo_units.is_empty() or w.has("rapid_cargo") or w.ferry_passenger or w.has("carrier_passenger") or w.has("carrier_foot_passenger"):
 		return {}
+	return _water_return_berth_site(water,w,w.cell if w.has("rapid_berth") else NONE)
+
+func _water_return_berth_site(water:Vector2i,w:Dictionary={},shore:=NONE)->Dictionary:
 	if cells.get(water)!="water" or (fog_enabled and not revealed.has(water)):
 		return {}
 	if workers.any(func(other):return not is_same(other,w) and other.state!="evacuated" and (other.cell==water or other.get("rapid_berth",NONE)==water or (other.state=="launching" and other.ferry_home==water))):
@@ -3816,7 +4256,7 @@ func _water_return_site(w:Dictionary)->Dictionary:
 		var facing:Vector2i=b.get("dock_facing",Vector2i.ZERO)
 		if facing!=Vector2i.ZERO and water!=dock+facing:
 			continue
-		if w.has("rapid_berth") and w.cell!=dock and (facing==Vector2i.ZERO or w.cell!=dock-facing):
+		if shore!=NONE and shore!=dock and (facing==Vector2i.ZERO or shore!=dock-facing):
 			continue
 		if cells.get(dock)!="floor" or _erosion_cells.has(dock) or workers.any(func(other):return not is_same(other,w) and other.state!="evacuated" and other.cell==dock):
 			continue
@@ -3866,6 +4306,7 @@ func request_return_vehicle(worker_index: int) -> bool:
 	piles[w.cell] = {"ore":0,"crystal":count,"return_crystal":count}
 	w.vehicle = ""
 	w.erase("vehicle_paid_crystals")
+	w.erase("independent_driver")
 	w.erase("vehicle_upgraded")
 	w.erase("cutter_scanner")
 	w.erase("engine_upgraded")
@@ -3880,7 +4321,8 @@ func can_inspect_dismount(w: Dictionary) -> bool:
 	return w.vehicle in PARKABLE or (has_meta(&"drill_relay") and w.vehicle == "chrome_crusher"
 		and w.cell == (DrillRelay.CLASSIC_EXIT if classic_drill_relay() else DrillRelay.EXIT) and DrillRelay.chrome_parked_cell(w.cell,cells,classic_drill_relay()))
 
-func request_dismount(worker_index: int) -> void:
+const PARK_HEADING_KINDS := ["small_digger","granite_grinder","chrome_crusher"]
+func request_dismount(worker_index: int, yaw_deg: int = -1) -> void:
 	if not vehicle_parking or finished or failed or worker_index < 0 or worker_index >= workers.size():
 		return
 	var w: Dictionary = workers[worker_index]
@@ -3892,6 +4334,8 @@ func request_dismount(worker_index: int) -> void:
 		message = "Здесь нельзя припарковать машину."
 		return
 	parked_vehicles[cell] = {"kind":w.vehicle,"upgraded":w.get("vehicle_upgraded", false)}
+	if w.vehicle in PARK_HEADING_KINDS and yaw_deg>=0 and yaw_deg<360:
+		parked_vehicles[cell]["yaw_deg"]=yaw_deg
 	if w.has("engine_upgraded"):
 		parked_vehicles[cell]["engine_upgraded"]=true
 		w.erase("engine_upgraded")
@@ -3901,6 +4345,9 @@ func request_dismount(worker_index: int) -> void:
 	if w.has("vehicle_paid_crystals"):
 		parked_vehicles[cell]["vehicle_paid_crystals"] = w.vehicle_paid_crystals
 		w.erase("vehicle_paid_crystals")
+	if w.get("independent_driver",false):
+		parked_vehicles[cell]["independent_driver"]=true
+		w.erase("independent_driver")
 	w.vehicle = ""
 	w.erase("vehicle_upgraded")
 	_idle(w)
@@ -3983,10 +4430,23 @@ func _sync_carrier_passenger(sailor: Dictionary) -> void:
 			passenger.cell = sailor.cell
 			passenger.pos = sailor.pos
 
+# Cheap availability for the selected miner. Route-finding is reserved for an
+# actual request; the inspection cannot discover terrain or change jobs.
+func food_service_state(worker_index:int)->String:
+	if not food_enabled or finished or failed or worker_index<0 or worker_index>=workers.size():return "unavailable"
+	var w:Dictionary=workers[worker_index]
+	if w.state=="feeding":return "eating" if w.progress>0 else "walking"
+	if float(w.get("nutrition",1.0))>=.98:return "full"
+	if not _feed_eligible(w):return "busy"
+	var has_station:=false
+	for station in structures.values():
+		if station.kind=="support_station":
+			has_station=true
+			if station.powered:return "ready"
+	return "no_power" if has_station else "no_station"
+
 func may_offer_food(worker_index: int) -> bool:
-	if not food_enabled or finished or failed or worker_index < 0 or worker_index >= workers.size():
-		return false
-	return _feed_eligible(workers[worker_index]) and _has_powered_building("support_station")
+	return food_service_state(worker_index)=="ready"
 
 func can_feed_worker(worker_index: int) -> bool:
 	return may_offer_food(worker_index) and not _feeding_route(workers[worker_index]).is_empty()
@@ -4050,6 +4510,9 @@ func _tick_feeding(w: Dictionary) -> void:
 	var previous:float=w.progress
 	w.progress += STEP / 1.25
 	if previous<=0.0:
+		# Do not leave a stale "walking" cue on screen once the miner is eating,
+		# or overwrite a newer field notice that is unrelated to this order.
+		if message=="Шахтёр идёт за едой.":message="Шахтёр ест на станции."
 		creature_audio_event.emit("miner_bite",w.cell)
 	elif previous<.5 and w.progress>=.5:
 		creature_audio_event.emit("miner_chew",w.cell)
@@ -4064,7 +4527,7 @@ func rapid_rider_berth(worker_index: int) -> Vector2i:
 	return workers[worker_index].get("rapid_berth",NONE)
 
 func _rapid_berth_taken(cell: Vector2i) -> bool:
-	return workers.any(func(w): return w.get("rapid_berth",NONE) == cell)
+	return parked_vehicles.get(cell,{}).get("kind")=="rapid_rider" or workers.any(func(w): return w.get("rapid_berth",NONE) == cell)
 
 func rapid_cargo_kind(worker_index: int) -> String:
 	if worker_index < 0 or worker_index >= workers.size():
@@ -4277,7 +4740,7 @@ func request_move(worker_index: int, cell: Vector2i) -> void:
 	if w.vehicle == "hover_scout" and cells.get(cell,"") in ["water","lava"]:
 		message = "Hover Scout ездит только по суше."
 		return
-	var route = _route(w.cell, cell, false, w.vehicle == "cargo_carrier", false, fog_enabled, w.vehicle == "tunnel_scout")
+	var route = _route(w.cell, cell, false, w.vehicle == "cargo_carrier", false, fog_enabled, w.vehicle == "tunnel_scout",w)
 	if route == null:
 		message = "К клетке нет разведанного прохода."
 		return
@@ -4289,7 +4752,7 @@ func request_move(worker_index: int, cell: Vector2i) -> void:
 		if cell == w.cell:
 			route = [w.cell]
 		elif route.is_empty() or route.front() != next:
-			var continuation = _route(next,cell,false,false,false,fog_enabled) if not fog_enabled or revealed.has(next) else null
+			var continuation = _route(next,cell,false,false,false,fog_enabled,false,w) if not fog_enabled or revealed.has(next) else null
 			if continuation == null:
 				route.push_front(w.cell)
 			else:
@@ -4398,8 +4861,9 @@ func request_belt_upgrade(index: int) -> bool:
 
 
 func request_tool(worker_index: int, tool: String) -> void:
-	if finished or failed or worker_index < 0 or worker_index >= workers.size() or not tool in ["drill", "shovel", "hammer", "freezer", "pusher"]:
+	if finished or failed or worker_index < 0 or worker_index >= workers.size() or not tool in ["drill", "shovel", "hammer", "freezer", "pusher", "spanner"]:
 		return
+	if tool=="spanner" and not strict_repair:return
 	if (tool in ["freezer","pusher"] and not defense_alert_enabled) or (tool=="pusher" and not classic_store_strike()):
 		message = "Учебный инструмент в этой миссии недоступен."
 		return
@@ -4922,61 +5386,142 @@ func _train_engineer(cell: Vector2i) -> void:
 	chosen.path = best
 	message = "Шахтёр идёт на обучение инженера."
 
+func pending_repairs() -> Array:
+	return resource_priority.get("pending_repairs",[])
+
+func _erase_pending_repair(cell: Vector2i) -> void:
+	var orders:=pending_repairs()
+	orders.erase(cell)
+	if orders.is_empty():resource_priority.erase("pending_repairs")
+
+func _repair_valid(cell: Vector2i) -> bool:
+	return structures.has(cell) and int(structures[cell].get("integrity",100))<100 and (not fog_enabled or revealed.has(cell))
+
 func request_repair(cell: Vector2i) -> void:
-	if finished or failed or (not allowed_modes.is_empty() and not allowed_modes.has("repair")):
+	if finished or failed or (not allowed_modes.is_empty() and not allowed_modes.has("repair")):return
+	if cell in pending_repairs():
+		_erase_pending_repair(cell)
+		message="Ремонт отменён."
+		_dirty=true
 		return
-	if not structures.has(cell) or int(structures[cell].get("integrity", 100)) == 100:
-		message = "Здесь нет здания, которому нужен ремонт."
+	if not _repair_valid(cell):
+		message="Здесь нет здания, которому нужен ремонт."
 		return
-	var chosen: Dictionary = {}
-	var best = null
 	for w in workers:
-		if w.state == "repairing" and w.target == cell:
+		if w.state=="repairing" and w.target==cell:
 			_idle(w)
-			message = "Ремонт отменён."
+			message="Ремонт отменён."
 			return
-		if w.state != "idle" or w.vehicle != "" or (strict_repair and not w.get("engineer", false)):
+	var orders:=pending_repairs()
+	orders.append(cell)
+	resource_priority["pending_repairs"]=orders
+	_dispatch_repairs()
+	if cell in pending_repairs():
+		message="Ремонт в очереди: ожидает инженера или обучения." if strict_repair else "Ремонт в очереди: ожидает свободного шахтёра."
+	else:message="Шахтёр идёт ремонтировать здание."
+	_dirty=true
+
+func _dispatch_repairs() -> void:
+	if pending_repairs().is_empty():return
+	for cell:Vector2i in pending_repairs().duplicate():
+		if not _repair_valid(cell):
+			_erase_pending_repair(cell)
 			continue
-		var route = _route(w.cell, cell, true)
-		if route != null and (best == null or route.size() < best.size()):
-			best = route
-			chosen = w
-	if best == null:
-		message = "Для ремонта нужен свободный инженер с проходом к зданию." if strict_repair else "Для ремонта нужен свободный пеший шахтёр с проходом к зданию."
-		return
-	chosen.state = "repairing"
-	chosen.target = cell
-	chosen.path = best
-	message = "Шахтёр идёт ремонтировать здание."
+		var chosen:Dictionary={}
+		var best=null
+		for w in workers:
+			if w.state!="idle" or w.vehicle!="" or (strict_repair and (not w.get("engineer",false) or not w.get("tools",[]).has("spanner"))):continue
+			var route=_route(w.cell,cell,true)
+			if route!=null and (best==null or route.size()<best.size()):
+				best=route
+				chosen=w
+		if best==null:continue
+		chosen.state="repairing"
+		chosen.target=cell
+		chosen.path=best
+		_erase_pending_repair(cell)
+	# A qualified engineer still needs to walk to the Tool Store and finish
+	# the normal tool-collection action before a *new* strict repair begins.
+	if strict_repair and not pending_repairs().is_empty() and not workers.any(func(w):return w.state=="fetching_tool" and w.get("tool_pending")=="spanner"):
+		for i in workers.size():
+			var w:Dictionary=workers[i]
+			if w.state!="idle" or w.vehicle!="" or not w.get("engineer",false) or w.get("tools",[]).has("spanner"):continue
+			request_tool(i,"spanner")
+			if w.state=="fetching_tool":break
+	# The original maintenance command starts training when none is already
+	# qualified. Never invent an engineer or train many for one pending job.
+	if strict_repair and not pending_repairs().is_empty() and not workers.any(func(w):return w.state!="evacuated" and (w.get("engineer",false) or w.state=="training_engineer")):
+		var chosen:Dictionary={}
+		var training_cell:=NONE
+		var best=null
+		for station in structures:
+			if structures[station].kind!="upgrade_station" or not structures[station].powered or (fog_enabled and not revealed.has(station)):continue
+			for w in workers:
+				if w.state!="idle" or w.vehicle!="":continue
+				var route=_route(w.cell,station,false)
+				if route!=null and (best==null or route.size()<best.size()):
+					best=route
+					chosen=w
+					training_cell=station
+		if best!=null:
+			chosen.state="training_engineer"
+			chosen.target=training_cell
+			chosen.path=best
+
+func pending_wall_braces() -> Array:
+	return resource_priority.get("pending_braces",[])
+
+func _erase_pending_brace(cell: Vector2i) -> void:
+	var orders:=pending_wall_braces()
+	orders.erase(cell)
+	if orders.is_empty():resource_priority.erase("pending_braces")
+
+func _brace_valid(cell: Vector2i) -> bool:
+	return cells.get(cell,"") in ["dirt","wall","hard_rock","crystal","ore"] and (not fog_enabled or revealed.has(cell)) and not reinforced_walls.has(cell) and not queued.has(cell)
 
 func _reinforce_wall(cell: Vector2i) -> void:
-	if not cells.get(cell, "") in ["dirt","wall", "hard_rock", "crystal", "ore"]:
-		message = "Выберите доступную стену для укрепления."
+	if cell in pending_wall_braces():
+		_erase_pending_brace(cell)
+		message="Укрепление отменено."
+		_dirty=true
 		return
 	for w in workers:
 		if w.target == cell and w.state == "reinforcing":
 			_idle(w)
 			message = "Укрепление отменено."
 			return
-	if reinforced_walls.has(cell) or queued.has(cell):
-		message = "Стена уже укреплена или отмечена для разработки."
+	if not _brace_valid(cell):
+		message = "Выберите доступную неукреплённую стену без задания на бурение."
 		return
-	var chosen: Dictionary = {}
-	var best = null
-	for w in workers:
-		if w.state != "idle" or w.vehicle != "" or (strict_tools and not w.get("tools", []).has("hammer")):
+	# Preserve previously issued tasks and their FIFO order. As with queued
+	# drilling, no busy worker is diverted merely because a new mark appears.
+	var orders:=pending_wall_braces()
+	orders.append(cell)
+	resource_priority["pending_braces"]=orders
+	_dispatch_braces()
+	if cell in pending_wall_braces():message="Укрепление в очереди: нужен свободный шахтёр с молотом и проходом."
+	else:message="Шахтёр идёт укреплять стену."
+	_dirty=true
+
+func _dispatch_braces() -> void:
+	if pending_wall_braces().is_empty():return
+	for cell:Vector2i in pending_wall_braces().duplicate():
+		if not _brace_valid(cell):
+			_erase_pending_brace(cell)
 			continue
-		var route = _route(w.cell, cell, true)
-		if route != null and (best == null or route.size() < best.size()):
-			best = route
-			chosen = w
-	if best == null:
-		message = "Нужен свободный пеший шахтёр с проходом к стене."
-		return
-	chosen.state = "reinforcing"
-	chosen.target = cell
-	chosen.path = best
-	message = "Шахтёр идёт укреплять стену."
+		var chosen: Dictionary = {}
+		var best = null
+		for w in workers:
+			if w.state!="idle" or w.vehicle!="" or (strict_tools and not w.get("tools",[]).has("hammer")):continue
+			var route = _route(w.cell,cell,true)
+			if route!=null and (best==null or route.size()<best.size()):
+				best=route
+				chosen=w
+		if best==null:continue
+		chosen.state="reinforcing"
+		chosen.target=cell
+		chosen.path=best
+		_erase_pending_brace(cell)
 
 func _tick(w: Dictionary) -> void:
 	if w.state == "evacuated":
@@ -4987,6 +5532,12 @@ func _tick(w: Dictionary) -> void:
 		return
 	if w.stun > 0.0:
 		w.stun = maxf(0.0, w.stun - STEP)
+		return
+	var loading := truck_loading_remaining(w)
+	if loading>0.0:
+		# Keep both the committed load and the planned next route. Never
+		# accept a second piece or move to the next tile during this action.
+		w.progress=float(maxi(0,roundi(loading*TRUCK_COLLECT_TICKS)-1))/TRUCK_COLLECT_TICKS
 		return
 	if w.state in ["idle", "carrier_stowed", "rapid_cargo_wait"]:
 		return
@@ -5054,12 +5605,12 @@ func _tick(w: Dictionary) -> void:
 			speed=2.5*PcTempo.TICKS_PER_SECOND/PcTempo.WORLD_UNITS_PER_TILE/PcTempo.CLOCK_RATE
 		if vehicle_engine_cost(w)>0 and w.get("engine_upgraded",false):
 			speed *= 1.6 if w.vehicle=="loader_dozer" else (5.0/3.0) if w.vehicle=="hover_scout" else 1.5 if w.vehicle=="small_truck" else 2.0
-		if w.vehicle.is_empty() and work_tempo == PcTempo.STANDARD:
-			var layers: int = int(rubble_depth.get(next,1)) if cells[next] == "rubble" else 0
-			speed = PcTempo.walking_sim_tiles_per_second(not w.cargo.is_empty(),roads.has(next),layers)
+		if w.vehicle.is_empty():
+			speed = _foot_speed(_foot_terrain(next),not w.cargo.is_empty())
 		elif cells[next] == "rubble" and w.vehicle != "tunnel_scout":
 			speed *= 0.45 / (1.0 + 0.2 * (int(rubble_depth.get(next, 1)) - 1))
 		if w.get("ice_escape",false) and w.state=="direct_move" and w.vehicle=="":speed*=2.2
+		if w.has("mounted_yaw_deg") and not w.pos.is_equal_approx(Vector2(next)):w.erase("mounted_yaw_deg")
 		w.pos = w.pos.move_toward(Vector2(next), speed * STEP)
 		if w.pos == Vector2(next):
 			w.cell = w.path.pop_front()
@@ -5162,7 +5713,11 @@ func _tick(w: Dictionary) -> void:
 		w.cargo = ""
 		_idle(w)
 		if foot_receipt: depot_crystal_delivered.emit(base)
-		for kind in handled_kinds: resource_handled.emit("deposit_" + kind,base)
+		for kind in handled_kinds:
+			# One committed handling cue. A miner lowering a crystal onto the
+			# Tool Store differs from dropping it in dirt or tipping a truck.
+			var seat: bool = kind == "crystal" and w.vehicle.is_empty() and w.cell == base
+			resource_handled.emit("store_crystal_seat" if seat else "deposit_" + kind,base)
 		_check_objective()
 		return
 	if w.state.begins_with("sonic_"):
@@ -5193,9 +5748,32 @@ func _tick(w: Dictionary) -> void:
 		return
 	if w.state == "boarding_parked":
 		var rig: Dictionary = parked_vehicles.get(w.target, {})
+		if rig.get("kind")=="rapid_rider":
+			var dock:Vector2i=rig.dock_origin
+			if not _rider_board_powered(rig):
+				rig["driver_requested"]=true
+				_idle(w)
+				return
+			if w.get("sailor",false) and w.cell==dock:
+				var water:Vector2i=w.target
+				parked_vehicles.erase(water)
+				w.vehicle="rapid_rider"
+				w["water_paid_crystals"]=rig.water_paid_crystals
+				w.ferry_home=water
+				w.ferry_dock=dock
+				w.ferry_target=NONE
+				w.cell=water
+				w["rider_manual"]=true
+				_idle(w)
+				mechanism_audio_event.emit("dock_load",water)
+				message="Моряк поднялся на Rapid Rider."
+				_check_objective()
+				return
 		if not rig.is_empty() and w.cell == w.target:
 			parked_vehicles.erase(w.target)
 			w.vehicle = rig.kind
+			if rig.get("independent_driver",false):w["independent_driver"]=true
+			if rig.has("yaw_deg"):w["mounted_yaw_deg"]=rig.yaw_deg
 			var learned:bool=classic_drill_relay() and rig.kind=="small_digger" and not w.get("driver",false)
 			if learned:
 				# This lesson supplies the first driver qualification on boarding.
@@ -5296,7 +5874,9 @@ func _tick(w: Dictionary) -> void:
 		w.progress += STEP / 2.0
 		if w.progress >= 1.0:
 			var role: String = w.state.trim_prefix("training_")
-			w["explosives_expert" if role == "explosives" else role] = true
+			var skill:String="explosives_expert" if role=="explosives" else role
+			w[skill] = true
+			course_completed.emit(workers.find_custom(func(other):return is_same(other,w)),skill)
 			_idle(w)
 			message = {"driver": "Шахтёр получил навык водителя.", "sailor": "Шахтёр получил навык моряка.", "geologist": "Шахтёр получил навык геолога.", "pilot": "Шахтёр получил навык пилота.", "explosives": "Шахтёр получил сертификат специалиста."}[role]
 		return
@@ -5306,6 +5886,7 @@ func _tick(w: Dictionary) -> void:
 		w.progress += STEP / 2.0
 		if w.progress >= 1.0:
 			w["engineer"] = true
+			course_completed.emit(workers.find_custom(func(other):return is_same(other,w)),"engineer")
 			_idle(w)
 			message = "Шахтёр получил навык инженера."
 		return
@@ -5333,6 +5914,7 @@ func _tick(w: Dictionary) -> void:
 		return not is_same(other,w) and other.target == target and other.state == "digging" and other.path.is_empty() and other.stun <= 0.0):
 		message = "Два шахтёра бурят одну стену."
 	w.state = "digging"
+	w.erase("mounted_yaw_deg")
 	var contribution := STEP / _dig_duration(w)
 	w.progress += contribution
 	if assisted_drill_work.has(target):
@@ -5346,23 +5928,26 @@ func _tick(w: Dictionary) -> void:
 	elif w.progress < 1.0:
 		return
 	var tile: String = cells[target]
-	excavation_sound.emit("shovel_release" if tile == "rubble" else ("dig" if w.vehicle.is_empty() else "drill"),target)
 	if staged_seam_remaining(target) > 0:
+		# Each accepted yield has its own located material cue; do not also restart
+		# the generic excavation impact on the same voice in this tick.
 		_yield_staged_seam(w,target)
 		return
+	excavation_sound.emit("shovel_release" if tile == "rubble" else ("dig" if w.vehicle.is_empty() else "drill"),target)
 	if tile == "rubble" and int(rubble_depth.get(target, 1)) > 1:
 		rubble_depth[target] -= 1
 		w.progress = 0.0
 		message = "Слой щебня убран. Шахтёр расчищает остальное."
 		return
 	rubble_depth.erase(target)
+	_erase_pending_brace(target)
 	reinforced_walls.erase(target)
 	if require_landslide_clear and target == _landslide_source and collapse_sources.has(target):
 		# Removing the authored unstable source also secures the passage.
 		_landslide_fired = true
 	collapse_sources.erase(target)
 	cells[target] = "floor"
-	if excavation_rubble and tile != "rubble":
+	if tile != "rubble" and _leaves_rubble(target):
 		_add_rubble(target)
 	queued.erase(target)
 	_idle(w)
@@ -5372,7 +5957,7 @@ func _tick(w: Dictionary) -> void:
 		piles[target] = {"ore": int(tile == "ore"), "crystal": int(tile == "crystal")}
 		if tile == "crystal":
 			crystal_excavated.emit(target)
-		message = "Ресурс отколот. Шахтёры заберут его с пола."
+		message = _loose_mineral_message(tile)
 	else:
 		w.cargo = tile
 		w.state = "hauling"
@@ -5397,6 +5982,7 @@ func _tick_blast(w: Dictionary) -> void:
 		return
 	var target: Vector2i = w.target
 	excavation_sound.emit("excavation_charge_release",target)
+	_erase_pending_brace(target)
 	reinforced_walls.erase(target)
 	if require_landslide_clear and target == _landslide_source and collapse_sources.has(target):
 		# Removing the authored unstable source also secures the passage.
@@ -5500,7 +6086,9 @@ func _tick_ceiling_hazards() -> void:
 		message = "Обрушение потолка повредило здание." if damaged else "Потолок обрушился. Проход не перекрыт."
 		_dirty = true
 
-func _set_worker_shield(worker: Dictionary, value: int) -> void:
+func _set_worker_shield(worker: Dictionary, value: int, voluntary := false) -> void:
+	if value == 0 and int(worker.get("shield",100)) > 0:
+		shield_exit_for_service.emit(workers.find_custom(func(other):return is_same(other,worker)),voluntary)
 	# Dynamic String prevents a StringName key from entering the save state
 	# when Godot specializes a constant Dictionary subscript.
 	var key := String(&"shield")
@@ -5529,7 +6117,7 @@ func request_evacuate_worker(index: int) -> bool:
 	if not can_evacuate_worker(index):
 		return false
 	# Evacuated entries stay in the roster by index, as with depleted shields.
-	_set_worker_shield(workers[index],0)
+	_set_worker_shield(workers[index],0,true)
 	_evacuate_worker(index)
 	message = "Шахтёр телепортирован на корабль."
 	return true

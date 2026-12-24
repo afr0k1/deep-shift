@@ -31,6 +31,7 @@ func render(sim) -> void:
 func _remove(cell: Vector2i) -> void:
 	if not _nodes.has(cell):
 		return
+	_nodes[cell].hide() # Deferred deletion must not render both old and new counts.
 	_nodes[cell].queue_free()
 	_nodes.erase(cell)
 	_amounts.erase(cell)

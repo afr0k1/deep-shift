@@ -5,7 +5,7 @@ const SAVE_PATH := "user://graphics.cfg"
 const HUD_SCALES := ["auto","compact","large"]
 const CAMERA_SPEED_MIN := 25
 const CAMERA_SPEED_MAX := 150
-const DEFAULTS := {"quality":"medium","fullscreen":false,"vsync":true,"hud_scale":"auto","sound_volume":75,"music_volume":75,"orbit_speed":100,"edge_pan":true}
+const DEFAULTS := {"quality":"medium","fullscreen":false,"vsync":true,"hud_scale":"auto","sound_volume":75,"machine_volume":100,"music_volume":75,"orbit_speed":100,"edge_pan":true}
 const PRESETS := {
 	"low": {"msaa":Viewport.MSAA_DISABLED,"scale":0.76},
 	"medium": {"msaa":Viewport.MSAA_2X,"scale":0.94},
@@ -24,7 +24,7 @@ func set_preferences(values: Dictionary) -> void:
 	var hud_scale: Variant = values.get("hud_scale")
 	if (hud_scale is String or hud_scale is StringName) and String(hud_scale) in HUD_SCALES:
 		_prefs.hud_scale = String(hud_scale)
-	for key in ["sound_volume","music_volume"]:
+	for key in ["sound_volume","machine_volume","music_volume"]:
 		var volume: Variant = values.get(key)
 		if volume is int:
 			_prefs[key] = clampi(volume,0,100)

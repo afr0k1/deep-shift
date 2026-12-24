@@ -61,6 +61,15 @@ void fragment() {
 		EMISSION += vec3(.080,.074,.066)*striation*close_rock;
 		ALBEDO += vec3(.018,.014,.011)*striation*close_rock;
 	}
+	if (UV2.x > .5) {
+		// Local sealed survey cap: damp shale on the shoulder and a cool
+		// waterline around the foot. The same shading applies above all contents.
+		float tide = smoothstep(.05,.70,UV2.y);
+		vec3 wet = mix(vec3(.029,.073,.079),vec3(.25,.25,.216),tide);
+		float bedding = .82+.21*grain.r+.12*chips;
+		ALBEDO = wet*bedding;
+		EMISSION = wet*bedding*mix(.40,.16,tide);
+	}
 	// Artist colors/gains above are in display space, as in Compatibility.
 	// Forward+ takes linear radiance, including the capped self-light.
 	if (!OUTPUT_IS_SRGB) {

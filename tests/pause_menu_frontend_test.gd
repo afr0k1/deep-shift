@@ -38,10 +38,8 @@ func _test() -> void:
 	key(game,KEY_ESCAPE)
 	game.pause_menu.continue_requested.emit()
 	assert(game.paused, "return to intentional prior pause instead of resuming unexpectedly")
-	var toolbar_pause: Array = game.hud._flight.find_children("*","Button",true,false).filter(
-		func(b): return b.tooltip_text == "Пауза и выход (Esc)")
-	assert(toolbar_pause.size() == 1)
-	toolbar_pause[0].pressed.emit()
+	assert(game.hud._menu.text == "Меню")
+	game.hud._menu.pressed.emit()
 	assert(game.pause_menu.visible, "the mouse-accessible pause button also opens the menu")
 	game.pause_menu.menu_requested.emit()
 	assert(game.menu.visible and not game.world.visible and not game.pause_menu.visible)

@@ -29,7 +29,8 @@ func _run() -> void:
 		var label: Label = h._status
 		var font := label.get_theme_font("font")
 		var text_w := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
-		assert(text_w > label.size.x and label.tooltip_text.replace("\n", " ") == label.text)
+		assert(text_w <= label.size.x and label.text == Campaign.mission("m02").field_intro, "opening goal should fit without waiting for a tooltip")
+		assert(label.tooltip_text.replace("\n", " ") == Campaign.mission("m02").briefing, "the full mission briefing remains available on hover")
 		assert(label.mouse_filter == Control.MOUSE_FILTER_PASS)
 		var tooltip_font := label.get_theme_font("font", "TooltipLabel")
 		var tooltip_px := label.get_theme_font_size("font_size", "TooltipLabel")
@@ -52,6 +53,9 @@ func _run() -> void:
 			_click(pos)
 			assert(probe.count == previous + 1, "hover help must not eat world input")
 		_click(h._menu.get_global_rect().get_center())
+		assert(game.pause_menu.visible)
+		await process_frame
+		_click(game.pause_menu._buttons[3].get_global_rect().get_center())
 		assert(game.menu.visible and not game.world.visible)
 		await process_frame
 		assert(_popups(root) == 0, "mission exit removes old popup")

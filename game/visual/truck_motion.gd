@@ -2,7 +2,6 @@ extends RefCounted
 ## Visual-only start/stop and steering. The simulation owns cell timing,
 ## path direction, cargo and collisions. The front axle steers around the
 ## existing round tire sleeves without disturbing the independently rolling tire.
-const MAX_LAG:=.48
 const MAX_STEER:=.32
 const YAW_RATE:=2.8
 const STEER_RATE:=5.5
@@ -16,17 +15,18 @@ static func pose(rig:Node3D,previous_heading:float,heading:float,travel:float,dt
 		for i in 2:
 			var sleeve:=rig.find_child("RoundTire%d"%i,true,false) as Node3D
 			if sleeve!=null:sleeve.rotation.y=0.
+	# Keep the world-facing heading of the entire truck (driver, bed and wheels
+	# all live below rig). Its parent can change by a full grid corner even
+	# while stopped, or during a redraw with no elapsed time.
+	var facing:=float(rig.get_meta("truck_facing",previous_heading))
+	if reset:facing=heading
+	if not paused and dt>0.0:
+		facing=rotate_toward(facing,heading,dt*YAW_RATE)
+	rig.set_meta("truck_facing",facing)
+	var lag:=angle_difference(heading,facing)
+	rig.rotation.y=lag
 	if paused or dt<=0.0:return
 	var moving:=travel>.0005 and not reset
-	var delta:=angle_difference(previous_heading,heading) if moving else 0.
-	# At grid corners the real heading changes instantaneously. Ease just
-	# the render chassis, limited to a small angle so it stays in its cell.
-	var lag:=rig.rotation.y
-	if absf(delta)>.08:
-		lag=clampf(lag-delta,-MAX_LAG,MAX_LAG)
-	if working:lag=0.
-	else:lag=move_toward(lag,0.,dt*YAW_RATE)
-	rig.rotation.y=lag
 	var steer:=float(rig.get_meta("truck_steer",0.0))
 	var desired:=clampf(-lag*1.35,-MAX_STEER,MAX_STEER) if moving and not working else 0.
 	steer=move_toward(steer,desired,dt*STEER_RATE)

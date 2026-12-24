@@ -4,11 +4,14 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // Mode 7 is the continuous floor, 8/9/10 are loose shale/dense stone/bedrock,
 // and 11 is the detached material chipped out of them.
 uniform int style = 7;
+uniform vec4 unseen_sides = vec4(0.0);
+varying vec3 tile_p;
 uniform sampler2D strata : repeat_enable, filter_linear_mipmap;
 varying vec3 world_p;
 varying vec3 world_n;
 
 void vertex() {
+	tile_p = VERTEX;
 	world_p = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
 	world_n = MODEL_NORMAL_MATRIX * NORMAL;
 }
@@ -74,6 +77,24 @@ void fragment() {
 		ROUGHNESS = (.88-.18*ledge) - (style == 9 ? .16 : 0.);
 		SPECULAR = (style == 9) ? .35 : .23;
 		bump *= (style == 9) ? .68 : .81;
+	}
+	// Only the registered back of a known dry cliff grades into shadow.
+	// Keep its lit working face, floor, mineral seams and shoulder camera unchanged.
+	if (any(greaterThan(unseen_sides,vec4(.5)))) {
+		vec4 d=vec4(-tile_p.z,tile_p.x,tile_p.z,-tile_p.x);
+		vec4 near_side=smoothstep(vec4(-.18),vec4(.41),d)*unseen_sides;
+		vec2 eye=normalize(CAMERA_POSITION_WORLD.xz-world_p.xz+vec2(.0001));
+		vec4 alignment=vec4(-eye.y,eye.x,eye.y,-eye.x);
+		// The near lip still needs a readable outline against the dark. Fade
+		// the far rim further back, not the cliff the player is looking through.
+		near_side*=mix(vec4(.80),vec4(.30),smoothstep(vec4(-.1),vec4(.67),alignment));
+		float side=max(max(near_side.x,near_side.y),max(near_side.z,near_side.w));
+		float top=smoothstep(.70,1.90,tile_p.y+.17*grain.a);
+		float overview=smoothstep(.40,.58,INV_VIEW_MATRIX[2].y)*smoothstep(2.4,4.0,CAMERA_POSITION_WORLD.y);
+		float shade=top*side*overview;
+		float attenuation=mix(1.,.12,shade);
+		ALBEDO*=OUTPUT_IS_SRGB?attenuation:pow(attenuation,2.2);
+		SPECULAR*=1.-.91*shade;
 	}
 	NORMAL = normalize((VIEW_MATRIX*vec4(normalize(n+bump),0.)).xyz);
 }

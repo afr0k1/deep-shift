@@ -10,8 +10,10 @@ var _settling: Dictionary = {}
 var _barrier_time: Dictionary = {}
 var _physical_barrier_time: Dictionary = {}
 const BARRIER_DEPLOY_SECONDS:=.62
+const BARRIER_SETDOWN_SECONDS:=.28
 const BARRIER_RETIRE_SECONDS:=.44
 var _retiring_barriers:Dictionary={}
+const PAD_FIELD_SECONDS:=.94
 const SETTLE_SECONDS := .17
 var _art = ART.new()
 var _nodes: Dictionary = {}
@@ -44,7 +46,15 @@ func render(sim) -> void:
 		for cell in times.keys():
 			if not sites.has(cell):times.erase(cell)
 	for cell in _pulses.keys():
-		if not _shown(sim,cell): _drop_pulse(cell)
+		if not _shown(sim,cell):
+			_drop_pulse(cell)
+		elif _pulses[cell].has_meta("pad_start"):
+			var field:MeshInstance3D=_pulses[cell]
+			var phase:=clampf((clock-float(field.get_meta("pad_start")))/PAD_FIELD_SECONDS,0.,1.)
+			if phase>=1. or sim.structures.get(cell,{}).get("kind","")!="teleport_pad":
+				_drop_pulse(cell)
+			else:
+				field.material_override.set_shader_parameter("phase",phase)
 	for cell in _nodes.keys():
 		var shown := _shown(sim,cell)
 		if not sites.has(cell):
@@ -54,7 +64,16 @@ func render(sim) -> void:
 			if finished_here:_retire_barriers(cell,clock)
 			_clear(cell)
 			if finished_here:
-				_flash(cell,Vector3.ZERO,true,"construction_complete",before[0] in ["teleport_pad","power_station","support_station"])
+				if before[0]=="teleport_pad":
+					_drop_pulse(cell)
+					var field:MeshInstance3D=_art.pad_arrival_floor()
+					add_child(field)
+					field.position=Vector3(cell.x,.094,cell.y)
+					field.set_meta("pad_start",clock)
+					_pulses[cell]=field
+					construction_cue.emit("construction_complete",cell)
+				else:
+					_flash(cell,Vector3.ZERO,true,"construction_complete",before[0] in ["power_station","support_station"])
 		elif not shown:
 			_settling.erase(cell)
 			_clear(cell)
@@ -77,12 +96,18 @@ func render(sim) -> void:
 		if int(step[6])>=0:
 			if not _physical_barrier_time.has(cell):_physical_barrier_time[cell]={}
 			var phases:Dictionary=_physical_barrier_time[cell]
+			var hands:Array=_released_by_material(sim,cell).get("barrier",[]) if not before.is_empty() and int(before[6])<int(step[6]) else []
 			for i in 2:
 				var barrier:=frame.get_node_or_null("BarrierLeft" if i==0 else "BarrierRight") as Node3D
 				if barrier==null:continue
 				barrier.visible=i<int(step[6])
-				if barrier.visible and not phases.has(i):
-					phases[i]=clock if not before.is_empty() and int(before[6])<=i else clock-BARRIER_DEPLOY_SECONDS
+				if barrier.visible:
+					# Save the authored destination even if a concurrent deposit rebuilds the frame.
+					barrier.set_meta("placed_transform",barrier.transform)
+					if not phases.has(i):
+						var just_placed:=not before.is_empty() and int(before[6])<=i
+						phases[i]={"start":clock if just_placed else clock-BARRIER_DEPLOY_SECONDS,
+							"hand":hands.pop_front() if just_placed and not hands.is_empty() else null}
 		elif not _barrier_time.has(cell):
 			_barrier_time[cell]=clock if not fresh_scene and int(step[1])==0 else clock-BARRIER_DEPLOY_SECONDS
 		if new_deposit:
@@ -115,7 +140,19 @@ func render(sim) -> void:
 		var phases:Dictionary=_physical_barrier_time[cell]
 		for i in phases:
 			var barrier:=frame.get_node_or_null("BarrierLeft" if i==0 else "BarrierRight") as Node3D
-			if barrier!=null:ART.pose_barrier(barrier,(clock-float(phases[i]))/BARRIER_DEPLOY_SECONDS)
+			if barrier==null or not barrier.visible:continue
+			var entry:Dictionary=phases[i]
+			var age:=maxf(0.,clock-float(entry.start))
+			var finish:Transform3D=barrier.get_meta("placed_transform")
+			if entry.hand is Transform3D:
+				# Set the feet down at the actual last grip before extending the beam.
+				var blend:=smoothstep(0.,BARRIER_SETDOWN_SECONDS,age)
+				var start:Transform3D=frame.global_transform.affine_inverse()*entry.hand
+				barrier.transform=start.interpolate_with(finish,blend) if blend<1. else finish
+				ART.pose_barrier(barrier,(age-BARRIER_SETDOWN_SECONDS)/(BARRIER_DEPLOY_SECONDS-BARRIER_SETDOWN_SECONDS))
+			else:
+				barrier.transform=finish
+				ART.pose_barrier(barrier,age/BARRIER_DEPLOY_SECONDS)
 	_sync_retiring_barriers(sim,clock)
 	_sync_settling(clock)
 	_prior_hands = setdown_poses.call(sim) if setdown_poses.is_valid() else {}
@@ -125,7 +162,7 @@ func _released_by_material(sim,cell:Vector2i)->Dictionary:
 	for i in _prior_hands:
 		if i>=sim.workers.size() or _prior_hands[i][0]!=cell:continue
 		var worker:Dictionary=sim.workers[i]
-		if not worker.cargo.is_empty() or worker.supply_site==cell:continue
+		if not worker.cargo.is_empty():continue
 		var kind:String=_prior_hands[i][1]
 		if not release.has(kind):release[kind]=[]
 		release[kind].append(_prior_hands[i][2])

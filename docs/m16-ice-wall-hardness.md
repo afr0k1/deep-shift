@@ -1,0 +1,7 @@
+# Seeing a drillable patch in the M16 ice divide
+
+The [PC manual, p.18](https://brickshelf.com/gallery/AlphaPrime/RockRaiders/rock_raiders_pc_manual.pdf#page=18) distinguishes loose rock that a miner can drill from solid rock that no drill penetrates. Its purple/dark-purple colour key describes the *radar*, not a world-space texture. The mid-video frame from [Split Down The Middle](https://youtu.be/DJxY-DfGDDo) shows pale frozen ground, blue-violet cliffs and strong diagonal strata. It does not establish a retail texture for either of these two authored passages.
+
+Previously, ordinary frozen wall and solid rock shared the same face material. The new authored treatment gives surveyed ordinary wall pale, matte ice lenses separated by broad slate partings. The adjoining solid cliff keeps its violet striations. It does not add a marker, change the mesh, expose hidden geology or change drilling tools or time. Mineral inclusions and loose resources keep their materials. The rock bearing them has its own restrained frost treatment, not the weak wall material. Ice rubble, dry terrain and volcanic geology are unchanged.
+
+`tests/m16_ice_face_click.gd` opens M16 from an earned profile. At the normal camera it clicks a solid crown and then the adjacent weaker crown **once each**, without searching a grid of pixels or rotating the view. North at 1280×720 and south at 800×480 were checked; the seam opens, while the lit neighbouring solid crown remains solid. This is a scripted, known route on Linux, not a second blind player or a native Windows test.

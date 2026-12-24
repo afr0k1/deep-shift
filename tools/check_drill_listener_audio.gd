@@ -16,7 +16,7 @@ func _test()->void:
 	AudioServer.add_bus()
 	var bus:=AudioServer.get_bus_count()-1
 	AudioServer.set_bus_name(bus,"Drill QA")
-	AudioServer.set_bus_send(bus,game.SFX_BUS)
+	AudioServer.set_bus_send(bus,game.MACHINE_BUS)
 	capture=AudioEffectCapture.new();capture.buffer_length=30.
 	AudioServer.add_bus_effect(bus,capture)
 	for slot in game._drill_loop_slots[CUE]:slot.voice.bus=&"Drill QA"

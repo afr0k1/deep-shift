@@ -54,7 +54,11 @@ func _test() -> void:
 		var w: Dictionary = game.sim.workers[carrier]
 		if w.cargo.is_empty(): break
 		turned = turned or (w.pos.y > 3.97 and w.pos.x < 3.95)
-		_measure(carrier,4.0,Vector2(2.65,3.68))
+		# Measure both straight portions of this real return. The final curve
+		# into the raised store landing is not steady lane travel.
+		if w.pos.y<3.96:
+			_measure(carrier,4.0,Vector2(3.20,3.88),true)
+		else:_measure(carrier,4.0,Vector2(3.15,3.80))
 	assert(carrier >= 0 and turned and game.sim.ore == 31)
 	assert(not game.world.miners[carrier].get_node("HandCargo").visible)
 	var loaded := motion
@@ -69,12 +73,14 @@ func _move(index: int, cell: Vector2i) -> void:
 	game.world.miner_pressed.emit(index)
 	game.world.ground_command.emit(cell)
 
-func _measure(index: int, lane: float, interval: Vector2) -> void:
+func _measure(index: int, lane: float, interval: Vector2, z_leg:=false) -> void:
 	var w: Dictionary = game.sim.workers[index]
 	var miner: Node3D = game.world.miners[index]
 	var suit := miner.get_node("Suit") as Node3D
-	if absf(angle_difference(miner.rotation.y,-PI*.5)) > .08 or absf(w.pos.y-lane) > .01 \
-			or w.pos.x < interval.x or w.pos.x > interval.y or float(miner.get_meta("handle_reach",0.0)) >= .01 \
+	var along:float=w.pos.y if z_leg else w.pos.x
+	var cross_track:float=w.pos.x if z_leg else w.pos.y
+	if absf(angle_difference(miner.rotation.y,0. if z_leg else -PI*.5)) > .08 or absf(cross_track-lane) > .01 \
+			or along < interval.x or along > interval.y or float(miner.get_meta("handle_reach",0.0)) >= .01 \
 			or float(suit.get_meta("walk_weight",0.0)) < .82:
 		last.clear()
 		return
@@ -84,9 +90,10 @@ func _measure(index: int, lane: float, interval: Vector2) -> void:
 	var heel := boot.to_global(Vector3(0,Walk.SOLE_Y,Walk.HEEL_Z))
 	var toe := boot.to_global(Vector3(0,Walk.SOLE_Y,Walk.TOE_Z))
 	var planted := heel if heel.y < toe.y else toe
-	var edge := side + ("heel" if heel.y < toe.y else "toe")
+	var edge := ("z" if z_leg else "x") + side + ("heel" if heel.y < toe.y else "toe")
 	assert(planted.y >= -.001 and planted.y < .025)
+	var boot_axis:=planted.z if z_leg else planted.x
 	if last.get("edge","") == edge:
-		motion.x += absf(planted.x-float(last["boot"]))
-		motion.y += absf(w.pos.x-float(last["actor"]))
-	last = {"edge":edge,"boot":planted.x,"actor":w.pos.x}
+		motion.x += absf(boot_axis-float(last["boot"]))
+		motion.y += absf(along-float(last["actor"]))
+	last = {"edge":edge,"boot":boot_axis,"actor":along}

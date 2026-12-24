@@ -1,0 +1,7 @@
+# In-field briefing recall
+
+Reference: the original Windows PC [manual, Information Bar](https://brickshelf.com/gallery/AlphaPrime/RockRaiders/rock_raiders_pc_manual.pdf) and [Driller Night screen recording](https://www.youtube.com/watch?v=WtiAT-22jh0) show a narrow information area. F4, our menu arrangement and the Russian text are new Deep Shift interaction choices, not a reconstruction of a retail key binding.
+
+With a new profile, enter Field School, select the first lesson, and deploy. Originally the 1526-unit narrative was rendered ellipsized in a 481-unit strip; the destination of the right click wasn't visible in that strip. Once the miner was selected, the separate existing stage indicator *did* already name the gold marker. The new initial line uses 396 units, disappears when the next normal status is reported, and adds no permanent field control. F4 or Menu → «Инструктаж» recalls the narrative in the pause frame. Enter, Escape or F4 returns. A manually paused mission stays paused; a running one resumes. Page Up / Page Down read long text. No mission conditions, target highlighting, fog, save payload, music or game speed change.
+
+Regression runner: tests/t01_briefing_recall_test.gd, ordinary mission screens and Godot input events at 800×480 with large UI, 960×600 and 1280×720. Original archived values were measured with the same runner in baseline mode. Captures used Godot 4.8, Mesa OpenGL compatibility and the Linux display server; they are not native Windows results.

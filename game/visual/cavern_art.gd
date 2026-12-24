@@ -1,6 +1,7 @@
 extends RefCounted
 ## Cutaway geology, flowing liquids and conductive deck plates.
 ## Mesh coordinates are local; rock relief is sampled continuously in world space.
+const LOOSE_WALL_PAINT := Color("534b46")
 const RELIEF = preload("res://game/visual/cave_relief.gdshader")
 const ROOM_RELIEF = preload("res://game/visual/room_geology.gdshader")
 const POWER_DECK = preload("res://game/visual/power_deck.gdshader")
@@ -16,6 +17,19 @@ var _pick_heights := {}
 var _points := PackedVector3Array()
 var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
+
+func _trim_seam_faces(host: bool) -> void:
+	var out := 0
+	for k in range(0,_points.size(),3):
+		var a:=_points[k];var b:=_points[k+1];var c:=_points[k+2]
+		if host:
+			if maxf(a.y,maxf(b.y,c.y))<0.:continue
+		elif (b-a).cross(c-a).length_squared()<1e-18:continue
+		if out!=k:
+			for j in 3:
+				_points[out+j]=_points[k+j];_colors[out+j]=_colors[k+j];_normals[out+j]=_normals[k+j]
+		out+=3
+	_points.resize(out);_colors.resize(out);_normals.resize(out)
 
 func _surface(m: ArrayMesh, style: int):
 	if _points.is_empty(): return
@@ -112,7 +126,7 @@ func _stone(kind: String,mask: int):
 
 # Hand-fractured polygon chips: an uneven foot and separately offset bevels
 # form split faces with one or two hard edges, rather than tiny round stones.
-func _flake(p: Vector3,dims: Vector3,heading: float,tilt: float,col: Color,sides: int = 6):
+func _flake(p: Vector3,dims: Vector3,heading: float,tilt: float,col: Color,sides: int = 6, seated := false):
 	var outer := PackedVector3Array()
 	var lower := PackedVector3Array()
 	var top := PackedVector3Array()
@@ -129,8 +143,11 @@ func _flake(p: Vector3,dims: Vector3,heading: float,tilt: float,col: Color,sides
 	for i in sides:
 		var j := (i+1)%sides
 		var face := col.lerp(Color("968375"),_rand(.0,.13)).darkened(_rand(.065,.19))
-		_tri(lower[i],lower[j],outer[i],face.darkened(.22))
-		_tri(lower[j],outer[j],outer[i],face.darkened(.18))
+		# Seated seam chips meet the matrix at their irregular outer ring.
+		# Loose stones keep the full broken lower shell.
+		if not seated:
+			_tri(lower[i],lower[j],outer[i],face.darkened(.22))
+			_tri(lower[j],outer[j],outer[i],face.darkened(.18))
 		_tri(outer[i],outer[j],top[i],face)
 		_tri(outer[j],top[j],top[i],face.lightened(.025))
 		_tri(p+xform*(Vector3(.06,.68,-.08)*dims),top[i],top[j],col.lightened(.11))
@@ -181,7 +198,7 @@ func _wall_style(kind: String) -> int:
 # overlapping faces on joined cells. The low apron still leaves room for crew.
 # Gem-bearing walls and unrevealed terrain bypass this pack.
 func _wall_pack(kind: String,mask: int) -> void:
-	var paint := Color("534b46")
+	var paint := LOOSE_WALL_PAINT
 	if kind == "dirt": paint = Color("78533a")
 	if kind in ["hard","hard_rock"]: paint = Color("4a4b4e")
 	if kind in ["solid","solid_rock"]: paint = Color("3b3b40")
@@ -234,26 +251,51 @@ func _center_height(mesh: ArrayMesh) -> float:
 		if hit != null: peak = maxf(peak,hit.y)
 	return peak
 
-func _vein_face(mask: int) -> Vector3:
-	for i in [2,1,3,0]:
-		if (mask & (1<<i)) == 0:
-			return AXES[i]
+func _vein_face(mask: int,variant: int) -> Vector3:
+	# A connected face always favours surveyed open ground. Isolated lodes
+	# need not all strike the same way across the cavern.
+	for i in 4:
+		var dir:=posmod(variant*3+2+i,4)
+		if (mask & (1<<dir)) == 0:return AXES[dir]
 	return Vector3.BACK
 
-func _mineral_host(kind: String,mask: int) -> void:
-	var face := _vein_face(mask)
-	var side := face.cross(Vector3.UP)
-	var host := Color("55544c") if kind=="crystal" else Color("69554b")
-	_crag(-face*.065+Vector3.UP*.355,Vector3(.459,.53,.459),host,16,7,.54)
-	_crag(-face*.172+side*.04+Vector3.UP*.638,Vector3(.312,.415,.318),host.darkened(.07),14,6,.47)
-	for i in 5:
-		var s := -.33+.167*float(i)
-		var lower := .22+.063*float(i%3)
-		var pos := face*.283+side*s+Vector3.UP*lower
-		_crag(pos,Vector3(.154,.19,.175),host.darkened(_rand(.06,.17)),8,5,.59)
-	for i in 4:
-		var at := face*_rand(.14,.28)+side*_rand(-.22,.21)+Vector3.UP*_rand(.44,.67)
-		_flake(at,Vector3(.156,_rand(.044,.094),.144),_rand(-.43,.43),_rand(-.29,.21),host.lightened(_rand(.026,.12)),7)
+func _mineral_host(kind: String,mask: int,variant: int) -> void:
+	var face:=_vein_face(mask,variant)
+	var across:=Vector3.UP.cross(face)
+	var paint:=Color("615c53") if kind=="crystal" else Color("69564b")
+	# Original geometry: a broad sloping cut face between a dark foot,
+	# fractured courses and an off-centre crest; never a round plinth.
+	var outline:=[Vector2(-.38,-.46),Vector2(.23,-.47),Vector2(.46,-.31),Vector2(.47,.21),Vector2(.30,.46),Vector2(-.32,.46),Vector2(-.47,.24),Vector2(-.46,-.25)]
+	var lean:=_rand(-.09,.09);var dip:=_rand(.48,.73)
+	var sides:=PackedVector2Array()
+	for q:Vector2 in outline:sides.append(q*Vector2(_rand(.93,1.),_rand(.93,1.)))
+	# The bedding crosses the cut obliquely; its broken outer corners are
+	# not five parallel collars around an octagonal pillar.
+	var offsets:=PackedFloat32Array()
+	for q:Vector2 in sides:offsets.append(_rand(-.12,.12))
+	var zscale:=_rand(.72,1.04)
+	var previous:=PackedVector3Array()
+	for level in 5:
+		var frac:float=[0.,.29,.43,.70,1.][level]
+		var ring:=PackedVector3Array()
+		for j in sides.size():
+			var q:Vector2=sides[j]
+			var width:float=[1.,.98,.83,.88,.60][level]
+			var u:=q.x*width+lean*frac+offsets[j]*frac*.35
+			var v:=q.y*lerpf(1.,.63,frac)-.11*frac
+			var top:=1.00-dip*q.y+q.x*lean
+			var cut:=offsets[j]+q.x*.29
+			var y:=lerpf(-.015,top*zscale,frac)+cut*sin(frac*PI)+_rand(-.018,.018)
+			ring.append((across*u+face*v+Vector3.UP*y).clamp(Vector3(-.498,-.034,-.498),Vector3(.498,1.49,.498)))
+		if level:
+			var layer:=paint.darkened(.13) if level==2 else (paint.lightened(.045) if level==3 else paint)
+			_bridge(previous,ring,layer)
+		previous=ring
+	_cap(previous,face*(-.13)+across*lean+Vector3.UP*(1.09*zscale+_rand(-.04,.04)),paint.lightened(.045))
+	# Two angular toe breaks at the foot, still completely inside that tile.
+	for i in 2:
+		var c:=face*(.33 if i==0 else .19)+across*(.16 if i==0 else -.28)
+		_flake(c+Vector3.UP*.10,Vector3(.145,.12,.13),.55+i*.83,_rand(-.38,.22),paint.darkened(.12+.04*i),5)
 
 func _seam_bed(faces: PackedVector3Array,p: Vector3) -> float:
 	var peak := 0.02
@@ -293,7 +335,11 @@ func _cut_crystal(at: Vector3,heading: Vector3,reach: float,radius: float,twist:
 			var crown := (coord.x*.038+coord.y*.02)*reach if row>=2 else 0.
 			ring.append(_mineral_point(at+offset+along*(length*reach+crown)*ClassicCrystal.SIZE_FACTOR))
 		rings.append(ring)
-	for row in 3:
+	# Only the small deposits merge their root bevel into the body.
+	# Keep the true root, upper shoulder and clipped crown, including
+	# all eight outline points. Large bright crystals keep every ring.
+	for row in range(0 if bright else 1,3):
+		var lower_row:=0 if not bright and row==1 else row
 		for j in 8:
 			var k := (j+1)%8
 			var pale := .54+.41*cos(float(j)*1.84 + twist*1.03)
@@ -301,14 +347,14 @@ func _cut_crystal(at: Vector3,heading: Vector3,reach: float,radius: float,twist:
 			if row==0: body = body.darkened(.16)
 			if row==2: body = body.lerp(Color("baeb6a",.38),.53)
 			if not bright: body = body.darkened(.082)
-			_tri(rings[row][j],rings[row][k],rings[row+1][k],body)
-			_tri(rings[row][j],rings[row+1][k],rings[row+1][j],body)
+			_tri(rings[lower_row][j],rings[lower_row][k],rings[row+1][k],body)
+			_tri(rings[lower_row][j],rings[row+1][k],rings[row+1][j],body)
 	var cap := Color("ade75c",.39) if bright else Color("8ecd43",.27)
 	_cap(rings[3],_mineral_point(at+along*reach*ClassicCrystal.SIZE_FACTOR),cap)
 
-func _seam(kind: String,mask: int,faces: PackedVector3Array) -> void:
+func _seam(kind: String,mask: int,faces: PackedVector3Array,variant: int) -> void:
 	var gem := kind == "crystal"
-	var facing := _vein_face(mask)
+	var facing := _vein_face(mask,variant)
 	var axis := facing.cross(Vector3.UP)
 	var trace := _rand(-.085,.085)
 	var spread := _rand(.18,.34)
@@ -317,7 +363,7 @@ func _seam(kind: String,mask: int,faces: PackedVector3Array) -> void:
 		var c := facing*(trace+spread*u) + axis*u
 		c.y = _seam_bed(faces,c)-.018
 		var matrix := Color("52632b",.025) if gem else Color("664039",.018)
-		_flake(c,Vector3(.105,.066,.094),_rand(-.35,.35),_rand(-.19,.25),matrix,7)
+		_flake(c,Vector3(.105,.066,.094),_rand(-.35,.35),_rand(-.19,.25),matrix,7,true)
 	if gem:
 		# Compact central pair and lower satellite cuts; exposed rock apron
 		# remains large and opaque even when every surrounding tile is hidden.
@@ -327,9 +373,9 @@ func _seam(kind: String,mask: int,faces: PackedVector3Array) -> void:
 			var c := facing*(trace+spread*u+front)+axis*u
 			c.y = _seam_bed(faces,c)-.053
 			var main := i in [1,2]
-			var reach := _rand(.265,.385) if main else _rand(.093,.215)
+			var reach := _rand(.14,.20) if main else _rand(.075,.145)
 			var radius := _rand(.079,.093) if main else _rand(.043,.067)
-			var ray := Vector3.UP + facing*_rand(.035,.27) + axis*_rand(-.39,.31)
+			var ray := Vector3.UP*.85 + facing*_rand(.43,.64) + axis*_rand(-.31,.31)
 			_cut_crystal(c,ray,reach,radius,_rand(-.65,.58),main)
 	else:
 		# Oxidized copper-bearing grains sit inside broken host-rock ridges.
@@ -342,10 +388,10 @@ func _seam(kind: String,mask: int,faces: PackedVector3Array) -> void:
 			var dark := Color("8d5032",.018)
 			var metal := dark.lerp(Color("d28b4d",.072),_rand(.27,.96))
 			var w := r*_rand(.76,1.18)
-			_flake(c+Vector3.UP*.016,Vector3(w,r*_rand(.51,1.13),r*.81),_rand(0.,TAU),_rand(-.33,.28),metal,5+i%2)
+			_flake(c+Vector3.UP*.016,Vector3(w,r*_rand(.51,1.13),r*.81),_rand(0.,TAU),_rand(-.33,.28),metal,5+i%2,true)
 			if i in [2,4,8,14,19]:
 				_flake(c+Vector3.UP*(r*.54+.021),Vector3(w*.42,r*.27,r*.59),_rand(0.,TAU),.15,
-					Color("c39459",.09),5)
+					Color("c39459",.09),5,true)
 
 	# The old PC seam textures show groups of mineral fragments scattered
 	# across the rock face, separated by dark host. Seat compact groups on
@@ -356,6 +402,25 @@ func _seam(kind: String,mask: int,faces: PackedVector3Array) -> void:
 
 func _face_minerals(gem: bool, faces: PackedVector3Array, outward: Vector3, direction: int) -> void:
 	var lateral := outward.cross(Vector3.UP)
+	# Embedded lenticular streaks follow the host face, leaving dark gaps
+	# between pockets rather than a necklace of identical bright dots.
+	var lift:=_rand(.31,.52);var slope:=_rand(.29,.64)*(1. if direction%2==0 else -1.)
+	for k in 3:
+		var u:float=[-.21,.015,.19][k]+_rand(-.024,.024)
+		var c:=lateral*u+Vector3.UP*(lift+u*slope)
+		var len_:=_rand(.066,.123);var thick:=_rand(.023,.055)
+		var verts:=PackedVector3Array()
+		for delta in [Vector2(-len_,-thick*.3),Vector2(-len_*.36,thick),Vector2(len_*.48,thick*.65),Vector2(len_,0),Vector2(len_*.36,-thick),Vector2(-len_*.43,-thick*.75)]:
+			var q:Vector3=c+lateral*delta.x+Vector3.UP*(delta.y+delta.x*slope)
+			var bed:=_exposed_face(faces,q,outward)
+			if bed<.08 or bed>.47:break
+			verts.append(q+outward*(bed+.009))
+		if verts.size()==6:
+			var shade:=Color("749043",.037) if gem else Color("b97542",.045)
+			for i in range(1,5):
+				var aa:=verts[0];var bb:=verts[i];var cc:=verts[i+1]
+				if (cc-aa).cross(bb-aa).dot(outward)<0.:_tri(aa,cc,bb,shade)
+				else:_tri(aa,bb,cc,shade)
 	for group in 3:
 		var band := [-.19,.17,-.045][(group+direction)%3] as float
 		var height := [.26,.47,.68][group] as float
@@ -376,7 +441,7 @@ func _face_minerals(gem: bool, faces: PackedVector3Array, outward: Vector3, dire
 				_flake(point,Vector3(radius,.031,radius*.82),_rand(0.,TAU),_rand(-.3,.3),copper,6)
 				if shard==0:
 					_flake(point+outward*.018+Vector3.UP*.013,Vector3(radius*.64,.015,radius*.56),
-						_rand(0.,TAU),-.22,Color("d8a169",.063),5)
+						_rand(0.,TAU),-.22,Color("d8a169",.063),5,true)
 
 
 func _instance(mesh: ArrayMesh) -> MeshInstance3D:
@@ -486,21 +551,66 @@ func tile_with_neighbors(kind: String, seed: int, mask: int, depth: int = 1, fro
 					_rng.seed += (_wall_style(kind)-8)*12641
 					_wall_pack(kind,mask)
 				elif kind in ["crystal","ore"]:
-					_mineral_host(kind,mask)
+					_mineral_host(kind,mask,variant)
+					_trim_seam_faces(true)
 				else:
 					_stone(kind,mask)
 				_surface(m,_wall_style(kind) if kind != "fog" else 0)
 				_pick_heights[key] = _center_height(m)
 				if kind in ["crystal","ore"]:
-					_seam(kind,mask,m.get_faces())
+					_seam(kind,mask,m.get_faces(),variant)
 					for index in _points.size():
 						_points[index] = _mineral_point(_points[index])
+					_trim_seam_faces(false)
 					_surface(m,4)
 		_cache[key] = m
 	var node := _instance(_cache[key])
 	if _pick_heights.has(key):
 		node.set_meta("pick_height",_pick_heights[key])
 	return node
+
+# Render-only support for miners' boots. The grid belongs to the cached
+# rubble mesh itself: depth, frozen chips and authored seed cannot drift
+# from the visible surface. A zero border joins level adjacent tiles.
+const BOOT_GRID := 11
+
+func rubble_foot_height(tile: MeshInstance3D, local: Vector2) -> float:
+	var mesh := tile.mesh
+	if mesh == null or mesh.get_surface_count()<2: return 0.
+	if not mesh.has_meta(&"rubble_boot_grid"):
+		mesh.set_meta(&"rubble_boot_grid",_rubble_boot_grid(mesh))
+	var heights:PackedFloat32Array=mesh.get_meta(&"rubble_boot_grid")
+	var p:Vector2=(local+Vector2(.5,.5)).clamp(Vector2.ZERO,Vector2.ONE)*(BOOT_GRID-1)
+	var x:=mini(floori(p.x),BOOT_GRID-2)
+	var z:=mini(floori(p.y),BOOT_GRID-2)
+	var i:=z*BOOT_GRID+x
+	return lerpf(lerpf(heights[i],heights[i+1],p.x-x),
+		lerpf(heights[i+BOOT_GRID],heights[i+BOOT_GRID+1],p.x-x),p.y-z)
+
+func _rubble_boot_grid(mesh: Mesh) -> PackedFloat32Array:
+	var heights:=PackedFloat32Array()
+	heights.resize(BOOT_GRID*BOOT_GRID)
+	# Surface 0 is the flat room floor; surface 1 is the actual ice/stone
+	# debris. Project only each triangle's own tiny XZ bounds to the grid.
+	var pts:PackedVector3Array=mesh.surface_get_arrays(1)[Mesh.ARRAY_VERTEX]
+	for k in range(0,pts.size(),3):
+		var a:=pts[k];var b:=pts[k+1];var c:=pts[k+2]
+		if maxf(a.y,maxf(b.y,c.y))<=0.:continue
+		var ab:=Vector2(b.x-a.x,b.z-a.z);var ac:=Vector2(c.x-a.x,c.z-a.z)
+		var det:=ab.cross(ac)
+		if absf(det)<1e-8:continue
+		var xmin:=maxi(1,ceili((minf(a.x,minf(b.x,c.x))+.5)*(BOOT_GRID-1)))
+		var xmax:=mini(BOOT_GRID-2,floori((maxf(a.x,maxf(b.x,c.x))+.5)*(BOOT_GRID-1)))
+		var zmin:=maxi(1,ceili((minf(a.z,minf(b.z,c.z))+.5)*(BOOT_GRID-1)))
+		var zmax:=mini(BOOT_GRID-2,floori((maxf(a.z,maxf(b.z,c.z))+.5)*(BOOT_GRID-1)))
+		for z in range(zmin,zmax+1):
+			for x in range(xmin,xmax+1):
+				var ap:=Vector2(float(x)/(BOOT_GRID-1)-.5-a.x,float(z)/(BOOT_GRID-1)-.5-a.z)
+				var u:=ap.cross(ac)/det;var v:=ab.cross(ap)/det
+				if u<-.00001 or v<-.00001 or u+v>1.00001:continue
+				var i:=z*BOOT_GRID+x
+				heights[i]=maxf(heights[i],a.y+u*(b.y-a.y)+v*(c.y-a.y))
+	return heights
 
 func _rim(pos: Vector3, w: float,d: float,c: float) -> PackedVector3Array:
 	var pts := PackedVector3Array()

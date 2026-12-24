@@ -39,7 +39,7 @@ func _test()->void:
 	# individual leg impacts need not exceed a whole-master idle peak.
 	var monitor:=AudioServer.get_bus_count();AudioServer.add_bus()
 	AudioServer.set_bus_name(monitor,"SingleEngineQA")
-	AudioServer.set_bus_send(monitor,game.SFX_BUS)
+	AudioServer.set_bus_send(monitor,game.MACHINE_BUS)
 	engine.bus=&"SingleEngineQA"
 	AudioServer.add_bus_effect(monitor,capture)
 	await process_frame

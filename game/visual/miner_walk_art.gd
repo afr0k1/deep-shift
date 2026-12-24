@@ -42,7 +42,9 @@ func _hip(suit: Node3D, update: bool, travel: float, dt: float) -> Vector2:
 	suit.set_meta("walk_phase",phase)
 	suit.set_meta("walk_weight",weight)
 	suit.set_meta("since_walk_step",since_step)
-	suit.set_meta("walk_contact",contact if weight >= .33 else 0)
+	# The crossing already requires on-foot displacement and excludes warps.
+	# Visual ease-in depends on draw rate, so it cannot veto a real heel strike.
+	suit.set_meta("walk_contact",contact)
 	return Vector2(phase,weight)
 
 func pose(suit: Node3D, travel: float, dt: float, on_foot: bool) -> float:

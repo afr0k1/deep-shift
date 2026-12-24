@@ -108,7 +108,7 @@ func _box(c:int,p:Vector3,size:Vector3,r=0.009,rot=Vector3.ZERO):
 		panel[key]=tool.commit()
 	_put(panel[key],c,p,Basis.from_euler(rot))
 
-const CREW_MINER := preload("res://game/assets/crew_miner.glb")
+const CREW_MINER := preload("res://game/visual/crew_renderer_model.gd")
 
 func miner()->Node3D:
 	return CREW_MINER.instantiate() as Node3D

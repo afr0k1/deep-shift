@@ -2,7 +2,9 @@ extends SceneTree
 ## Actual mixer regression across at least two passes of the long PCM loop.
 const Bank := preload("res://game/audio/mine_sound_bank.gd")
 const CUES := ["cave_base_loop","drill_contact_loop"]
-const UPPER := [.031,.100]
+# Contact was re-authored in v218 with a 0.30 PCM production ceiling.
+# The historical .100 bounded an earlier raw recording, not its loop boundary.
+const UPPER := [.031,.301]
 const LOWER := [.004,.025]
 
 func _initialize() -> void:
@@ -28,6 +30,20 @@ func _test() -> void:
 		output.bus = AudioServer.get_bus_name(bus)
 		output.stream = bank.get_stream(CUES[i])
 		outputs.append(output)
+	# Validate the actual join separately from the loudest sample anywhere in the file.
+	for player in outputs:
+		var wav:=player.stream as AudioStreamWAV
+		assert(wav != null and not wav.stereo and wav.format==AudioStreamWAV.FORMAT_16_BITS)
+		var clip:=wav.data
+		var length:=wav.loop_end
+		assert(wav.loop_begin==0 and clip.size()==(length+2)*2)
+		assert(clip.decode_s16(length*2)==clip.decode_s16(0) and clip.decode_s16(length*2+2)==clip.decode_s16(2))
+		var diffs:=PackedInt32Array()
+		diffs.resize(length-1)
+		for j in range(1,length):diffs[j-1]=absi(clip.decode_s16(2*j)-clip.decode_s16(2*j-2))
+		diffs.sort()
+		var join:=absi(clip.decode_s16(0)-clip.decode_s16(2*length-2))
+		assert(join<=diffs[floori(.99*(diffs.size()-1))],"loop jump exceeds 99th percentile of ordinary differences")
 	await process_frame
 	for i in CUES.size():
 		gains[i].clear_buffer()

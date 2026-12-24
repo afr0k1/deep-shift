@@ -88,7 +88,9 @@ func _test_game() -> void:
 	_start(game, "m03")
 	var rubble_cell := Vector2i(6,4)
 	_order(game, "dig", Vector2i(3,7))
-	_ticks(game, 200)
+	# The second slide is deliberately late enough to allow a physical brace.
+	# This branch orders no brace: both actual layers must still arrive.
+	_until(game, 18.0, func(): return game.sim.rubble_depth.get(rubble_cell, 0) >= 2)
 	if not _expect(game.sim.cells.get(rubble_cell) == "rubble" and game.sim.rubble_depth.get(rubble_cell, 0) >= 2, "repeat landslides stack one passable pile"):
 		return
 	_order(game, "dig", rubble_cell)

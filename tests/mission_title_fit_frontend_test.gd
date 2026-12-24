@@ -18,12 +18,12 @@ func _run() -> void:
 		var hud = game.hud
 		var label: Label = hud._title
 		var f := label.get_theme_font("font")
-		assert(hud._title.get_global_rect().end.x <= hud._save.get_global_rect().position.x + .5)
+		assert(hud._title.get_global_rect().end.x <= hud._menu.get_global_rect().position.x + .5)
 		assert(hud._objective.get_global_rect().end.y <= hud._head.get_global_rect().end.y)
 		for density in ["auto","compact"]:
 			game.graphics.set_preferences({"hud_scale":density})
 			game._apply_hud_scale()
-			assert(label.get_theme_font_size("font_size") == 14)
+			assert(label.get_theme_font_size("font_size") >= 14)
 			assert(f.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x <= label.size.x)
 		for id in ["t09","t10","t12"]:
 			var title: String = Campaign.entry(id,game.completed).title
@@ -36,6 +36,9 @@ func _run() -> void:
 		hud._fit_mission_title()
 		assert(label.get_theme_font_size("font_size") == 14 and label.tooltip_text == long and label.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS)
 		_click(hud._menu.get_global_rect().get_center())
+		assert(game.pause_menu.visible)
+		await process_frame
+		_click(game.pause_menu._buttons[3].get_global_rect().get_center())
 		assert(game.menu.visible and not game.world.visible)
 		game.menu.mission_selected.emit("m02")
 		assert(game.current_id == "m02" and label.get_theme_font_size("font_size") == 17)

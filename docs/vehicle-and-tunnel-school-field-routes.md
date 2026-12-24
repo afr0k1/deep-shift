@@ -1,0 +1,9 @@
+# Vehicle and tunnel lessons: observed field routes
+
+Reference: Ringtail's original PC longplay, [lesson 4](https://youtu.be/2jQ93-cdJeY?t=1400) and [lesson 5](https://youtu.be/2jQ93-cdJeY?t=1728). Screens sampled at 25:00, 26:50, 28:10, 30:30 and 31:20 show an attention cue over the intended area, a craft over water and the warm crossing. This is a presentation reference, not a reconstruction of map geometry, exact timings, or retail audio.
+
+The T04 field route launches through Training on an empty profile. A driver loads real cargo and delivers three units; the player trains a sailor, boards a boat and reaches the marked water. After pilot training the player boards the parked aircraft, flies over lava (not yet a win) and completes the lesson on the far dry landing. Three trips through Pause → Save → Main menu → Continue compare the simulation tick, crew, structures, piles and lesson progress. The gold cue now points to the training dock and powered pad before asking for the respective crossing. F9 only frames a known target and never issues an order.
+
+In T05 the same window route first checks the wall stays closed without a qualified worker. The player upgrades the depot and starts training, saves while the trainee is still busy, continues, opens the in-game passage and physically delivers the first crystal. The HUD now distinguishes the depot, specialist, passage, crystal and delivery rather than repeating the opening instruction through victory. No mission balance or completion triggers were changed.
+
+Both scripts send mouse/keyboard events through the actual game UI; deterministic stepping is used between inputs. Their event times are simulation time, not measured player or original-game speed. Field runs used Linux Godot OpenGL Compatibility at 1280×720, not native Windows; they do not certify sound.

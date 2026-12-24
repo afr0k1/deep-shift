@@ -17,6 +17,14 @@ func _test() -> void:
 	assert(game.sim.staged_seam_remaining(seam) == 4 and game.sim.goal == 35)
 	game.hud.priority_requested.emit("toggle_auto_collect")
 	assert(not game.sim.auto_collect)
+	var generic_impacts:Array[String]=[]
+	var yield_counts:Array[int]=[]
+	game.sim.excavation_sound.connect(func(cue:String,cell:Vector2i):
+		if cell==seam:generic_impacts.append(cue))
+	game.sim.staged_seam_yielded.connect(func(cell:Vector2i,foot:Vector2i,left:int):
+		if cell==seam:
+			assert((foot-cell).length_squared()==1)
+			yield_counts.append(left))
 	var old_piles := _ore_on_floor(game.sim)
 	var old_stock: int = game.sim.ore
 	_move(game,0,Vector2i(1,4))
@@ -34,6 +42,8 @@ func _test() -> void:
 	_order(game,seam)
 	assert(_to(game,func(): return game.sim.staged_seam_remaining(seam) == 0,380))
 	assert(game.sim.cells[seam] == "rubble" and _ore_on_floor(game.sim) == old_piles+4 and game.sim.ore == old_stock)
+	assert(generic_impacts.is_empty() and yield_counts==[3,2,1,0],
+		"Each real yield has one located material event, with no second generic hit or replay on Continue.")
 	assert(not game.sim.finished)
 	print("STAGED_SEAM_FRONTEND_OK: two actual yields before wall breaks, optional, stopped and continued, four total")
 	quit(0)

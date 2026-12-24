@@ -75,7 +75,14 @@ func _test() -> void:
 	var bed: Node3D = game.world.fleets[loaded]
 	var ore := bed.find_child("OreLoad",true,false) as Node3D
 	var gems := bed.find_child("CrystalLoad",true,false) as Node3D
-	assert(ore.visible or gems.visible)
+	assert(not ore.visible and not gems.visible)
+	var group:=bed.find_child("ExtendedLoad",true,false) as Node3D
+	var units:Array=game.sim.workers[loaded].cargo_units
+	assert(group.get_parent().name=="TipBed" and group.get_child_count()==3)
+	for j in 3:
+		var slot:Node3D=group.get_child(j)
+		assert(slot.visible==(j<units.size()))
+		if slot.visible: assert(slot.get_child(0).visible==(units[j]=="ore") and slot.get_child(1).visible==(units[j]=="crystal"))
 	assert(not game.world.miners[loaded].has_node("HandCargo"))
 	print("HAND_CARGO_FRONTEND_OK: foot cargo centered in hands; training cargo stays visibly in the truck bed")
 	quit(0)

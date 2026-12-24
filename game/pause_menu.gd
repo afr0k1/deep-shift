@@ -1,6 +1,8 @@
 extends CanvasLayer
 ## Native mission pause panel. The caller owns pause state and each action.
+signal briefing_requested
 signal continue_requested
+signal restart_requested
 signal save_requested
 signal settings_requested
 signal menu_requested
@@ -11,7 +13,16 @@ const DIM := Color("#bca88c")
 const GOLD := Color("#e9ad5b")
 const STEEL := Color("#242421")
 
+var confirming_restart := false
+var _restart: Button
+var _cancel_restart: Button
+var _accept_restart: Button
 var _mission: Label
+var _title:Label
+var _brief_button:Button
+var _brief_text:RichTextLabel
+var _brief_available := false
+var reading_brief := false
 var _resume: Button
 var _save: Button
 var _status: Label
@@ -46,8 +57,8 @@ func _ready() -> void:
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 6)
 	frame.add_child(list)
-	var title := _label("ЭКСПЕДИЦИЯ НА ПАУЗЕ", 21, GOLD)
-	list.add_child(title)
+	_title = _label("ЭКСПЕДИЦИЯ НА ПАУЗЕ", 21, GOLD)
+	list.add_child(_title)
 	_mission = _label("", 15, DIM)
 	_mission.custom_minimum_size.y = 25
 	list.add_child(_mission)
@@ -57,20 +68,68 @@ func _ready() -> void:
 	_add_button(list, "Графика и звук", func(): settings_requested.emit())
 	_add_button(list, "Главное меню", func(): menu_requested.emit())
 	_add_button(list, "Выйти из игры", func(): quit_requested.emit())
+	_restart = _add_button(list, "Начать миссию заново…", func(): _restart_prompt(true))
+	_cancel_restart = _add_button(list, "Отмена", func(): _restart_prompt(false), true)
+	_accept_restart = _add_button(list, "Да, начать заново", func(): restart_requested.emit())
+	_brief_button = _add_button(list, "Инструктаж  ·  F4", func(): briefing_requested.emit())
+	_brief_text = RichTextLabel.new()
+	_brief_text.bbcode_enabled = false
+	_brief_text.custom_minimum_size = Vector2(322,164)
+	_brief_text.focus_mode = Control.FOCUS_ALL
+	_brief_text.add_theme_font_size_override("normal_font_size",16)
+	_brief_text.add_theme_color_override("default_color",WHITE)
+	list.add_child(_brief_text)
+	list.move_child(_brief_text,_resume.get_index())
+	_brief_text.hide()
+	_cancel_restart.hide()
+	_accept_restart.hide()
 	_status = _label("", 13, DIM)
 	_status.custom_minimum_size.y = 20
 	list.add_child(_status)
 	hide()
 
 
-func open(title: String, allow_save: bool) -> void:
+func open(title: String, allow_save: bool, has_brief := false) -> void:
+	reading_brief=false
+	_brief_available=has_brief
+	_brief_text.hide()
+	_title.text="ЭКСПЕДИЦИЯ НА ПАУЗЕ"
+	_resume.text="Продолжить"
+	_status.show()
 	_mission.text = title if not title.is_empty() else "Текущая миссия"
 	_save.disabled = not allow_save
 	_save.tooltip_text = "" if allow_save else "Сохранение в этой миссии сейчас недоступно."
 	set_status("", true)
 	show()
+	_restart_prompt(false)
 	focus_continue()
 
+
+func _restart_prompt(on: bool) -> void:
+	confirming_restart = on
+	for button in _buttons:
+		button.visible = on if button in [_cancel_restart,_accept_restart] else not on
+	_brief_button.visible=not on and _brief_available
+	set_status("Несохранённый прогресс этой попытки будет потерян." if on else "",not on)
+	if on:_cancel_restart.grab_focus()
+	else:_restart.grab_focus()
+
+func show_brief(text:String)->void:
+	if not visible or confirming_restart or text.is_empty():return
+	reading_brief=true
+	_title.text="ИНСТРУКТАЖ"
+	for key in _buttons:key.hide()
+	_brief_text.text=text
+	_brief_text.show()
+	_brief_text.scroll_to_line(0)
+	_resume.text="Вернуться в шахту  ·  Esc"
+	_resume.show()
+	_status.hide()
+	_resume.grab_focus()
+
+func scroll_brief(direction:int)->void:
+	var bar:=_brief_text.get_v_scroll_bar()
+	bar.value+=direction*maxf(24.,bar.page-18.)
 
 func focus_continue() -> void:
 	if visible:

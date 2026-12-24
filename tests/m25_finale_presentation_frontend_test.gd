@@ -66,7 +66,7 @@ func _test() -> void:
 			await process_frame
 			await RenderingServer.frame_post_draw
 		var h = game.hud
-		assert(h._victory.size.y==258 and h._report_runtime.position.y==165 and h._report_menu.position.y==202)
+		assert(h._victory.size.y==306 and h._report_runtime.position.y==165 and h._report_menu.position.y==202)
 		assert(h._finale_epilogue.get_line_count()==2 and h._finale_epilogue.get_visible_line_count()==2)
 		for pair in [[h._result,h._finale_epilogue],[h._finale_epilogue,h._report_runtime],[h._report_runtime,h._report_menu]]:
 			assert(pair[0].position.y+pair[0].size.y < pair[1].position.y)

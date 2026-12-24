@@ -192,7 +192,7 @@ func _test() -> void:
 		if not _expect(_until(game,working,45.0) and not game.sim.revealed.has(deep_reserve)
 			and game._path_to_power_hint().contains("Бурение восточного прохода"), "shortage objective shows actual drill progress without revealing the reserve"):
 			return
-		if not _expect(_until(game,func(): return game.sim.cells.get(gate) == "floor",45.0), "native dig order opens the surveyed wall"):
+		if not _expect(_until(game,func(): return game.sim.cells.get(gate) == "rubble" and game.sim.rubble_depth.get(gate,0)==1,45.0), "native dig opens a passable, single-layer surveyed wall"):
 			return
 		game._update_fog()
 		if not _expect(game.sim.revealed.has(deep_reserve) and game._last_discovered.has(deep_reserve)
@@ -216,6 +216,7 @@ func _test() -> void:
 		game.menu.continue_requested.emit()
 		if not _expect(game.current_id == "m02" and game.sim.construction_sites.has(plant), "continue staged build"):
 			return
+		if "--power-arrival" in capture_args:game.world.focus_cell(plant,5.0,.6)
 		var powered_goal := func() -> bool: return game.sim.finished
 		if not _expect(_until(game,powered_goal,420.0),"staged Power Station reaches the mission goal after resume: %s %s %s" % [game.sim.construction_sites,game.sim.message,game.sim.workers.map(func(w): return [w.state,w.cell,w.target])]):
 			return
@@ -235,6 +236,8 @@ func _test() -> void:
 		if not _expect(game.sim.finished and game.sim.structures[plant].powered and game.sim.ore >= 0,
 			"normal goal remains connected Power Station and reserve covers extra construction"):
 			return
+		if "--power-arrival" in capture_args:
+			await preload("res://tests/m02_power_arrival_checks.gd").verify(game,plant,capture_args)
 		print("PATH_TO_POWER_FRONTEND_OK: starter walls mined; authentic cavern discovery recovers staged build from shortage and checkpoint")
 	if "--return-pad" in capture_args and FileAccess.file_exists("res://tests/fixtures/pre_staged_return_m02_v38.rrs"):
 		var pre_return:=Save.read_slot("res://tests/fixtures/pre_staged_return_m02_v38.rrs")

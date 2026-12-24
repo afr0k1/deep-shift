@@ -14,12 +14,14 @@ const GraphicsMenu = preload("res://game/graphics_menu.gd")
 const MissionPauseMenu = preload("res://game/pause_menu.gd")
 const CampaignMenu = preload("res://game/campaign_menu.gd")
 const MineLighting = preload("res://game/visual/mine_lighting.gd")
+const ShovelStroke := preload("res://game/visual/shovel_stroke.gd")
 const MineSoundBank = preload("res://game/audio/mine_sound_bank.gd")
 const MineEnvironmentAudio = preload("res://game/audio/mine_environment_audio.gd")
 const SANDBOX = preload("res://missions/mine_01.tres")
 const SAVE_PATH = "user://campaign.cfg"
 const TOOLS = ["dig", "road", "power_station", "teleport_pad", "support_station", "vehicle", "upgrade", "vehicle_grinder", "dynamite"]
 
+var crew_service = preload("res://game/campaign_crew.gd").new()
 var sim = Simulation.new()
 var world = MineView.new()
 var light_rig = MineLighting.new()
@@ -33,6 +35,7 @@ const SPEED_STEPS := [0.50, 0.75, 1.0, 1.25, 1.50, 2.0]
 var speed := 1.0
 var _time_label := Label.new()
 var _quit_dialog := ConfirmationDialog.new()
+var _building_to_return := Simulation.NONE
 var _evacuation_dialog := ConfirmationDialog.new()
 var _evacuation_index := -1
 var menu = CampaignMenu.new()
@@ -44,6 +47,8 @@ var completed: Array = []
 var current_id := ""
 var mode := "dig"
 var _last_finished := false
+var _power_arrival:=preload("res://game/visual/final_power_arrival.gd").new()
+var _arrival_win_sound:=false
 var _selected_structure := Vector2i(-1, -1)
 var _selected_vehicle := -1
 var _selected_parked := Vector2i(-1, -1)
@@ -72,6 +77,8 @@ const SURVEYABLE_FLOOR := ["floor", "base", "rubble", "water", "lava"]
 var _sound := AudioStreamPlayer2D.new()
 var _rumble := AudioStreamPlayer2D.new()
 var _ambient := AudioStreamPlayer.new()
+var _music_resume_sec:=0.0
+var _score_started:=false
 var _cave_bed := AudioStreamPlayer.new()
 var _drill_contact := AudioStreamPlayer2D.new()
 var _footsteps := AudioStreamPlayer2D.new()
@@ -84,6 +91,7 @@ var _machine_levels: Dictionary = {}
 var _engine_positions: Dictionary = {}
 var _engine_motion: Dictionary = {}
 var _engine_kinds: Dictionary = {}
+var _engine_sample_tick := -1
 const ENGINE_LOOP_CUES := ["engine_light_loop","engine_heavy_loop","engine_water_loop","engine_air_loop"]
 const ENGINE_VOICES_PER_CUE := 3
 var _engine_loop_slots: Dictionary = {}
@@ -93,6 +101,7 @@ const ENGINE_CUES := {"small_digger":"engine_light_loop","small_truck":"engine_l
 	"rapid_rider":"engine_water_loop","cargo_carrier":"engine_water_loop",
 	"hover_scout":"engine_air_loop","tunnel_scout":"engine_air_loop"}
 const ENGINE_SAMPLES := {"granite_grinder":"engine_walker_loop","chrome_crusher":"engine_crusher_loop"}
+const MACHINE_BUS := &"Mine Machines"
 const SFX_BUS := &"Mine SFX"
 # Per-miner physical work contacts; no synthetic releases on camera or mute.
 var _drill_contacts: Dictionary = {}
@@ -139,9 +148,11 @@ func _ready() -> void:
 	sim.construction_audio_event.connect(_on_construction_sound)
 	sim.vehicle_teleported.connect(_on_vehicle_teleported)
 	sim.land_vehicle_arrived.connect(_on_land_vehicle_arrival)
+	sim.empty_vehicle_arrived.connect(func(cell):world.announce_empty_vehicle_arrival(cell,sim.elapsed_active_seconds()))
 	world.add_child(loose_resources)
 	add_child(hud)
 	add_child(radar)
+	radar.discovery_pending_changed.connect(hud.set_radar_discovery_pending)
 	hud.layout_changed.connect(radar.set_toolbar_clearance)
 	radar.set_toolbar_clearance(hud.toolbar_right_edge())
 	hud.add_child(_time_label)
@@ -160,6 +171,11 @@ func _ready() -> void:
 	add_child(pause_menu)
 	add_child(graphics_menu)
 	pause_menu.continue_requested.connect(_close_pause_menu)
+	pause_menu.briefing_requested.connect(_open_field_brief)
+	pause_menu.restart_requested.connect(func():
+		if not pause_menu.visible or not pause_menu.confirming_restart:return
+		pause_menu.hide()
+		_reset())
 	pause_menu.save_requested.connect(_save_from_pause_menu)
 	pause_menu.settings_requested.connect(_open_graphics)
 	pause_menu.menu_requested.connect(_show_menu)
@@ -181,6 +197,7 @@ func _ready() -> void:
 	_evacuation_dialog.confirmed.connect(_confirm_miner_evacuation)
 	_evacuation_dialog.canceled.connect(func():
 		_evacuation_index = -1
+		_building_to_return = Simulation.NONE
 		_close_evacuation_modal.call_deferred())
 	menu.quit_requested.connect(_confirm_quit)
 	_attach_spatial_voice(_sound)
@@ -195,6 +212,7 @@ func _ready() -> void:
 	for _i in 4:
 		var voice:=AudioStreamPlayer2D.new()
 		_attach_spatial_voice(voice)
+		voice.bus=MACHINE_BUS
 		_drill_release_voices.append(voice)
 	_attach_spatial_voice(_footsteps)
 	_step_voices.append(_footsteps)
@@ -220,21 +238,25 @@ func _ready() -> void:
 		_extra_machine_players[cue] = player
 	for cue in DRILL_LOOP_CUES:
 		var primary: AudioStreamPlayer2D = _drill_contact if cue=="drill_contact_loop" else _extra_machine_players[cue]
+		primary.bus=MACHINE_BUS
 		primary.panning_strength=1.4
 		var slots: Array = [{"voice":primary,"worker":-1,"target":Simulation.NONE,"sample":"","level":0.0}]
 		for _i in range(1,DRILL_VOICES_PER_CUE):
 			var voice:=AudioStreamPlayer2D.new()
 			_attach_spatial_voice(voice)
+			voice.bus=MACHINE_BUS
 			voice.panning_strength=1.4
 			slots.append({"voice":voice,"worker":-1,"target":Simulation.NONE,"sample":"","level":0.0})
 		_drill_loop_slots[cue]=slots
 	for cue in ENGINE_LOOP_CUES:
 		var primary:AudioStreamPlayer2D=_extra_machine_players[cue]
+		primary.bus=MACHINE_BUS
 		primary.panning_strength=1.15
 		var engine_slots:Array=[{"voice":primary,"worker":-1,"kind":"","level":0.}]
 		for _i in range(1,ENGINE_VOICES_PER_CUE):
 			var voice:=AudioStreamPlayer2D.new()
 			_attach_spatial_voice(voice)
+			voice.bus=MACHINE_BUS
 			voice.panning_strength=1.15
 			engine_slots.append({"voice":voice,"worker":-1,"kind":"","level":0.})
 		_engine_loop_slots[cue]=engine_slots
@@ -283,6 +305,7 @@ func _ready() -> void:
 	sim.defense_pusher_contact.connect(_on_pusher_contact)
 	sim.defense_store_struck.connect(_on_defense_store_struck)
 	sim.defense_alarm_changed.connect(_on_defense_alarm_changed)
+	sim.erosion_front_breached.connect(_on_erosion_front_breached)
 	sim.rockfall_warning_started.connect(_on_rockfall_warning_started)
 	sim.creature_audio_event.connect(_on_creature_audio_event)
 	sim.fence_contact.connect(_on_fence_contact)
@@ -295,6 +318,10 @@ func _ready() -> void:
 	sim.truck_unloaded.connect(world.announce_truck_dump)
 	sim.carrier_transferred.connect(world.announce_carrier_transfer)
 	sim.worker_evacuated.connect(_on_worker_evacuated)
+	sim.course_completed.connect(func(index:int, role:String):
+		if crew_service.taught(index,role):_save_progress())
+	sim.shield_exit_for_service.connect(func(index:int, voluntary:bool):
+		if crew_service.evacuation(index,voluntary):_save_progress())
 	sim.reinforcement_arrived.connect(_on_reinforcement_arrived)
 	hud.restart_requested.connect(_reset)
 	hud.save_requested.connect(_save_current_mission)
@@ -318,7 +345,9 @@ func _ready() -> void:
 	hud.energy_requested.connect(_energy_selected)
 	hud.structure_power_requested.connect(_toggle_selected_structure_power)
 	hud.dock_orientation_requested.connect(_rotate_dock_orientation)
+	hud.occupying_miner_requested.connect(_select_building_occupant)
 	hud.road_reclaim_requested.connect(_reclaim_selected_road)
+	hud.cancel_site_requested.connect(_cancel_selected_site)
 	hud.vehicle_upgrade_requested.connect(_upgrade_selected_vehicle)
 	hud.engine_upgrade_requested.connect(_upgrade_selected_engine)
 	hud.scanner_upgrade_requested.connect(_upgrade_selected_scanner)
@@ -327,6 +356,7 @@ func _ready() -> void:
 	hud.feed_worker_requested.connect(_feed_selected_miner)
 	hud.stationary_mining_requested.connect(_toggle_stationary_mining)
 	hud.menu_requested.connect(_show_menu)
+	hud.report_menu_requested.connect(_show_report_list)
 	hud.rockfall_focus_requested.connect(_focus_active_rockfall)
 	hud.landslide_impact_focus_requested.connect(_focus_landslide_impact)
 	hud.landslide_impact_dismiss_requested.connect(_dismiss_landslide_impact)
@@ -334,13 +364,14 @@ func _ready() -> void:
 	hud.rescue_notice_focus_requested.connect(_focus_rescue_notice)
 	hud.rescue_notice_dismiss_requested.connect(_dismiss_rescue_notice)
 	hud.crystal_focus_requested.connect(_focus_last_crystal)
+	hud.field_goal_focus_requested.connect(_focus_field_goal)
 	hud.mode_selected.connect(_select_mode)
 	hud.view_requested.connect(_view_action)
 	hud.time_requested.connect(_time_action)
 	if hud.has_signal("priority_requested"):
 		hud.connect("priority_requested", _priority_action)
 	hud.resource_priority_requested.connect(_resource_priority_action)
-	radar.focus_requested.connect(func(cell): world.focus_cell(cell))
+	radar.focus_requested.connect(world.focus_radar_cell)
 	menu.mission_selected.connect(_start)
 	menu.continue_requested.connect(_resume_current_mission)
 	menu.mission_checkpoint_requested.connect(_resume_mission_checkpoint)
@@ -409,6 +440,54 @@ func _has_crystal_contact() -> bool:
 		and (not sim.fog_enabled or sim.revealed.has(_last_crystal_contact)) \
 		and int(sim.piles.get(_last_crystal_contact, {}).get("crystal", 0)) > 0
 
+# Goal framing is a player choice. An unrevealed craft or a hidden support
+# tile must never be discoverable by clicking the desk or pressing its key.
+const LakeOfFireMap := preload("res://missions/lake_of_fire.gd")
+
+func _surveyed_lake_detour() -> Vector2i:
+	if current_id != "m22" or sim.base != LakeOfFireMap.STORE or not sim.stored_crystal_goal or sim.finished or sim.failed:
+		return Simulation.NONE
+	# Two map lookups per bank, not a path search every idle frame. Do not mark
+	# a far gate when the first northern gallery is still sealed.
+	for i in LakeOfFireMap.NORTH.size():
+		var gate: Vector2i = LakeOfFireMap.NORTH[i]
+		var bridge: Vector2i = LakeOfFireMap.SOUTH[i]
+		if not sim.revealed.has(gate):
+			return Simulation.NONE
+		match str(sim.cells.get(gate, "")):
+			"wall":
+				if sim.revealed.has(bridge) and sim.cells.get(bridge) == "lava":
+					return gate
+				return Simulation.NONE
+			"floor", "rubble":
+				continue
+			_:
+				return Simulation.NONE
+	return Simulation.NONE
+
+func _visible_field_goal() -> Vector2i:
+	if sim.finished or sim.failed:return Simulation.NONE
+	if current_id in ["t02","t04","t05"] and world.lesson_display_cell!=Simulation.NONE:
+		var marker:Vector2i=world.lesson_display_cell
+		if sim.cells.has(marker) and (not sim.fog_enabled or sim.revealed.has(marker)):return marker
+	if current_id=="m09" and sim.recover_cell!=Simulation.NONE and sim.revealed.has(sim.recover_cell):
+		return sim.recover_cell
+	if current_id=="m18" and sim.base==Vector2i(3,8) and _oresome_repair_stage()!="":
+		return Vector2i(2,8)
+	if current_id=="m21" and sim.base==Vector2i(3,8) and _air_repair_stage() in ["rubble","road"]:
+		return Vector2i(2,8)
+	if current_id == "m22":return _surveyed_lake_detour()
+	return Simulation.NONE
+
+func _focus_field_goal() -> void:
+	if paused or not world.visible or not hud.visible or menu.visible or pause_menu.visible or graphics_menu.visible or _evacuation_dialog.visible or _quit_dialog.visible:return
+	var target:=_visible_field_goal()
+	if target!=Simulation.NONE:
+		# This is an explicit inspection request, not an automatic camera pull.
+		# View the M09 vehicle down its already surveyed approach corridor.
+		if current_id=="m09":world.focus_cell(target,6.4,-1.4)
+		else:world.focus_cell(target,8.5)
+
 func _focus_last_crystal() -> void:
 	if not world.visible or not hud.visible or menu.visible or pause_menu.visible or graphics_menu.visible or _evacuation_dialog.visible or _quit_dialog.visible:
 		return
@@ -432,24 +511,43 @@ func _process(delta: float) -> void:
 	if not crystal_contact:
 		_last_crystal_contact = Simulation.NONE
 	hud.set_crystal_contact(crystal_contact)
+	hud.set_field_goal_available(_visible_field_goal()!=Simulation.NONE)
 	world.render(sim,delta)
+	if _power_arrival.active():
+		if sim.finished:
+			_power_arrival.present(world,0. if paused or modal else delta)
+		else:
+			_power_arrival.clear()
+	hud.defer_win_report(_power_arrival.active())
 	light_rig.render(sim,world.terrain_revision())
 	construction.render(sim)
 	loose_resources.render(sim)
 	var radar_dir:Vector3=-world.cam.global_basis.z
 	var radar_focus:Vector3=world.center+world.pan if world.view_mode=="top" else world.cam.position
 	radar.set_camera_pose(Vector2(radar_focus.x,radar_focus.z),Vector2(radar_dir.x,radar_dir.z))
-	radar.render(sim, delta)
+	radar.render(sim, 0.0 if paused or modal or pause_menu.visible else delta)
 	_sync_structure_inspection()
 	hud.render(sim)
 	if sim.finished and not _last_finished:
 		_last_finished = true
-		_play_effect(1)
+		_arrival_win_sound=_power_arrival.active()
+		if not _arrival_win_sound:_play_effect(1)
+		var crew_changed:bool=crew_service.settle(sim.workers)
 		if Campaign.PLAYABLE.has(current_id) and not completed.has(current_id):
 			completed.append(current_id)
-			_save_progress()
+			crew_changed=true
+		if crew_changed:_save_progress()
 		if current_id == "m25":
 			hud.show_campaign_finale(sim.crystals if sim.stored_crystal_goal else -1)
+
+	if _arrival_win_sound and not _power_arrival.active():
+		_arrival_win_sound=false
+		_play_effect(1)
+
+func _reset_power_arrival()->void:
+	_power_arrival.clear()
+	_arrival_win_sound=false
+	hud.defer_win_report(false)
 
 func _input(event: InputEvent) -> void:
 	# A GUI control can consume key-up, so release an existing latch here.
@@ -457,6 +555,9 @@ func _input(event: InputEvent) -> void:
 		_cancel_follow_hold()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(hud._homecoming):
+		get_viewport().set_input_as_handled()
+		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if _evacuation_dialog.visible or _quit_dialog.visible:
@@ -468,10 +569,22 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if pause_menu.visible:
+		if pause_menu.reading_brief:
+			match event.keycode:
+				KEY_ESCAPE, KEY_F4:_close_pause_menu()
+				KEY_PAGEUP, KEY_UP:pause_menu.scroll_brief(-1)
+				KEY_PAGEDOWN, KEY_DOWN:pause_menu.scroll_brief(1)
+			get_viewport().set_input_as_handled()
+			return
+		if pause_menu.confirming_restart:
+			if event.keycode == KEY_ESCAPE:pause_menu._restart_prompt(false)
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_ESCAPE:
 			_close_pause_menu()
 		elif event.keycode == KEY_F10:
 			_open_graphics()
+		elif event.keycode == KEY_F4:_open_field_brief()
 		elif event.keycode == KEY_F5 and not pause_menu._save.disabled:
 			_save_from_pause_menu()
 		get_viewport().set_input_as_handled()
@@ -481,6 +594,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not world.visible:
+		return
+	if event.keycode == KEY_F6 or (event.keycode==KEY_ESCAPE and hud.keyboard_desk_open()):
+		hud.toggle_keyboard_desk()
+		get_viewport().set_input_as_handled()
+		return
+	if _power_arrival.active() and event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER]:
+		_power_arrival.clear()
+		_process(0.)
+		get_viewport().set_input_as_handled()
 		return
 	if world.view_mode != "top" and event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_Z, KEY_X]:
 		if not paused and not _stationary_mining_aim and get_viewport().gui_get_focus_owner() == null:
@@ -497,6 +619,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_open_pause_menu()
 	elif event.keycode == KEY_SPACE:
 		_time_action("pause")
+	elif event.keycode == KEY_F4:
+		_open_field_brief()
+	elif event.keycode == KEY_F9:
+		_focus_field_goal()
 	elif event.keycode == KEY_TAB:
 		world.cycle_camera_worker()
 	elif event.keycode == KEY_G:
@@ -539,10 +665,16 @@ func _start(id: String) -> void:
 	world.show()
 	hud.show()
 
-func _show_menu() -> void:
+func _show_report_list() -> void:
+	var entry := Campaign.entry(current_id, completed)
+	_show_menu("mission" if entry.get("kind", "mission") == "mission" else "training")
+
+func _show_menu(report_page: String = "") -> void:
+	_reset_power_arrival()
 	world.clear_crew_box()
 	_cancel_follow_hold()
 	_evacuation_dialog.hide()
+	_building_to_return = Simulation.NONE
 	_evacuation_index = -1
 	pause_menu.hide()
 	world.hide()
@@ -559,10 +691,13 @@ func _show_menu() -> void:
 		not _practice_slot(Campaign.CRUSHER_PRACTICE_ID).is_empty(), not _practice_slot(Campaign.POWER_PRACTICE_ID).is_empty(),
 		not _practice_slot(Campaign.POWER_RESERVE_PRACTICE_ID).is_empty(), not _practice_slot(Campaign.DRILL_RELAY_PRACTICE_ID).is_empty(),
 		not _practice_slot(Campaign.SLUG_PRACTICE_ID).is_empty())
-	menu.show_campaign(Campaign.catalog(completed), completed.duplicate(), MissionSave.checkpoint_ids(Campaign.PLAYABLE.keys()))
 	var slot := _valid_slot()
 	var title := "" if slot.is_empty() else str(Campaign.entry(slot.mission_id, completed).title)
+	if not slot.is_empty() and slot.mission_id in completed:
+		title += " · уже пройдена"
 	menu.set_continue_available(not slot.is_empty(), title)
+	# Home selects its initial keyboard focus from the just-validated slot.
+	menu.show_campaign(Campaign.catalog(completed), completed.duplicate(), MissionSave.checkpoint_ids(Campaign.PLAYABLE.keys()), report_page)
 
 func _open_pause_menu() -> void:
 	world.clear_crew_box()
@@ -576,9 +711,18 @@ func _open_pause_menu() -> void:
 	_update_speed_label()
 	var entry := Campaign.entry(current_id,completed)
 	var title := str(entry.get("title","Deep Shift"))
-	pause_menu.open(title,(Campaign.PLAYABLE.has(current_id) or PRACTICE_SLOTS.has(current_id)) and not sim.finished and not sim.failed)
+	pause_menu.open(title,(Campaign.PLAYABLE.has(current_id) or PRACTICE_SLOTS.has(current_id)) and not sim.finished and not sim.failed,not hud._field_briefing.is_empty() and not sim.finished and not sim.failed)
 	_sync_mine_ambience()
 	_sync_mine_foley(0.0)
+
+func _open_field_brief()->void:
+	if not world.visible or not hud.visible or hud._field_briefing.is_empty() or graphics_menu.visible or _evacuation_dialog.visible or _quit_dialog.visible or sim.finished or sim.failed:return
+	if not pause_menu.visible:_open_pause_menu()
+	var brief: String = hud._field_briefing
+	if current_id=="t03" and sim.require_building==Simulation.TRAINING_POWER_UPGRADE_GOAL and sim._has_powered_building("power_station") and not sim._has_powered_building("power_station",2) and not sim._has_powered_building("teleport_pad"):
+		if not sim.structures.values().any(func(b):return b.kind=="teleport_pad") and not sim.construction_sites.values().any(func(site):return site.kind=="teleport_pad"):
+			brief = "Как вернуть площадку\nНовая площадка стоит 8 руды. Оставьте ещё 5 на улучшение станции, если нет блока. Саму новую площадку улучшать не нужно.\n\nНе хватает руды на оба здания? Площадка проводит ток и может заменить дорожку: сначала проложите к станции временный обход (2). Выберите старую дорожку (1): если «Разобрать» доступно, верните 2 руды и поставьте туда площадку (4). Когда она заработает, разберите лишние дорожки обхода.\n\n" + brief
+	pause_menu.show_brief(brief)
 
 func _close_pause_menu() -> void:
 	if not pause_menu.visible:
@@ -597,6 +741,7 @@ func _save_from_pause_menu() -> void:
 func _on_window_close_requested() -> void:
 	# Don't leave a destructive in-mission prompt underneath the exit confirmation.
 	if _evacuation_dialog.visible:
+		_building_to_return = Simulation.NONE
 		_evacuation_index = -1
 		_evacuation_dialog.hide()
 		_confirm_quit.call_deferred()
@@ -723,7 +868,7 @@ func _save_current_mission() -> bool:
 	if not world.visible or sim.finished or sim.failed:
 		return false
 	if PRACTICE_SLOTS.has(current_id):
-		var persisted := MissionSave.write_slot(current_id, sim, PRACTICE_SLOTS[current_id]) == OK
+		var persisted := MissionSave.write_slot(current_id, sim, PRACTICE_SLOTS[current_id], world.manual_top_zoom(), _score_position(), world.manual_top_orbit()) == OK
 		var lesson := "урока «Продвинутые здания»"
 		if current_id == Campaign.BELT_PRACTICE_ID:
 			lesson = "урока о бурении"
@@ -742,7 +887,7 @@ func _save_current_mission() -> bool:
 		return persisted
 	if not Campaign.PLAYABLE.has(current_id):
 		return false
-	var outcome := MissionSave.save_checkpoint(current_id, sim)
+	var outcome := MissionSave.save_checkpoint(current_id, sim, world.manual_top_zoom(), crew_service.checkpoint(), _score_position(), world.manual_top_orbit())
 	var saved: bool = outcome.checkpoint_error == OK
 	if saved:
 		sim.message = "Вылазка сохранена. Можно продолжить из списка миссий."
@@ -773,6 +918,7 @@ func _restore_mission_slot(slot: Dictionary) -> bool:
 	if slot.is_empty() or (slot.get("mission_id") == Campaign.POWER_RESERVE_PRACTICE_ID and not Campaign.is_power_reserve_slot(slot)) or not MissionSave.restore(sim, slot):
 		return false
 	current_id = slot.mission_id
+	crew_service.resume(current_id,slot.get("service",{}),sim.workers)
 	sim.rehydrate_stored_reserve_power(current_id == Campaign.POWER_RESERVE_PRACTICE_ID)
 	# A logged discovery is not a fresh radio call on Continue.
 	if current_id == "m07" and sim.message == M07_HOVER_CLUE:
@@ -839,8 +985,18 @@ func _restore_mission_slot(slot: Dictionary) -> bool:
 		objective=Campaign.LEGACY_T07.objective
 	elif current_id == "t05" and not sim.strict_explosives_training:
 		objective = "Освободите проход через твёрдую стену и добудьте кристалл."
-	hud.configure(entry.title, objective)
-	_present_mission()
+	if _matches_current_layout() and objective==entry.objective:
+		var design:=Campaign.mission(current_id)
+		hud.configure(entry.title,objective,design.get("field_intro",""),design.briefing)
+	else:
+		hud.configure(entry.title,objective,"",objective)
+	if crew_service.archived:
+		sim.message="Архивная вылазка: её состав не изменяет текущий резерв корабля."
+	_present_mission(false,slot.get("score_sec",-1.0))
+	if slot.has("manual_orbit"):
+		world.restore_manual_top_orbit(slot.manual_orbit)
+	if slot.has("manual_zoom"):
+		world.restore_manual_top_zoom(slot.manual_zoom)
 	menu.hide()
 	world.show()
 	hud.show()
@@ -916,7 +1072,7 @@ func _view_action(action: String) -> void:
 				hud.set_crew_vitals_control(true,world.crew_vitals_enabled)
 		"radar":
 			radar.visible = not radar.visible
-			radar.render(sim, 0.1)
+			radar.render(sim, 0.0)
 		"zoom_in", "zoom_out":
 			world._zoom_scale(1.12 if action == "zoom_in" else 1.0 / 1.12)
 		"pan_up", "pan_down", "pan_left", "pan_right":
@@ -947,7 +1103,10 @@ func _update_speed_label() -> void:
 	_time_label.text = "‖ ПАУЗА" if paused else "×%s" % speed
 
 func _priority_action(action: String) -> void:
-	if action=="toggle_barriers":
+	if action.begins_with("jobs:"):
+		var parts := action.split(":")
+		if parts.size() in [2,3]: sim.adjust_job(parts[1],parts[2] if parts.size()==3 else "")
+	elif action=="toggle_barriers":
 		sim.toggle_site_barrier_priority()
 		_sync_resource_priority()
 	elif action == "toggle_auto_collect" and sim.collect_piles and sim.has_method("set_auto_collect"):
@@ -1063,6 +1222,8 @@ func _on_resource_handled(cue:String,cell:Vector2i)->void:
 	_play_mine_sound(cue,voice)
 
 func _on_reinforcement_arrived(_port: Vector2i, bay: Vector2i, _index: int) -> void:
+	var veteran:String=crew_service.dispatch(_index,sim.workers[_index])
+	if veteran!="":sim.message="С корабля вернулся специалист: %s." % crew_service.specialties(veteran)
 	if not world.visible or (sim.fog_enabled and not sim.revealed.has(bay)):
 		return
 	world.announce_miner_arrival(bay)
@@ -1077,12 +1238,13 @@ func _on_land_vehicle_arrival(index:int,cell:Vector2i)->void:
 
 
 func _on_construction_sound(cue: String, cell: Vector2i) -> void:
+	if cue=="construction_complete" and current_id=="m02" and not sim.finished and world.visible and sim.structures.get(cell,{}).get("kind","")=="power_station" and sim.structures[cell].powered:
+		_power_arrival.begin(cell)
 	if cue=="construction_complete" and world.visible and sim.roads.has(cell) and not sim.structures.has(cell) and (not sim.fog_enabled or sim.revealed.has(cell)):
 		world.note_road_placed(cell,sim.elapsed_active_seconds())
-	if cue=="construction_barrier":
-		_play_action_at("construction_stud",cell,_construction_voices,-6.0)
-	elif cue in ["construction_ore","construction_stud","construction_crystal","construction_complete"]:
-		_play_action_at(cue,cell,_construction_voices,-4.0)
+	if cue in ["construction_barrier","construction_ore","construction_stud","construction_crystal","construction_complete"]:
+		var pad_arrived:bool=cue=="construction_complete" and sim.structures.get(cell,{}).get("kind","")=="teleport_pad"
+		_play_action_at("teleport_pad_materialize" if pad_arrived else cue,cell,_construction_voices,-4.0)
 
 func _play_action_at(cue:String,cell:Vector2i,voices:Array[AudioStreamPlayer2D],gain_offset:float,local_listener:=false)->void:
 	if DisplayServer.get_name()=="headless" or _sound_muted or not world.visible or paused or (sim.fog_enabled and not sim.revealed.has(cell)):
@@ -1118,6 +1280,20 @@ func _on_defense_alarm_changed(active:bool)->void:
 		return
 	_defense_warning.volume_db=-5.0
 	_play_mine_sound("defense_warning",_defense_warning)
+
+# One physical break per simultaneous front, not one beep per tile. The
+# nearest audible, explored member represents the front; hidden lava is silent.
+func _on_erosion_front_breached(cells:Array[Vector2i])->void:
+	if graphics_menu.visible or pause_menu.visible or _evacuation_dialog.visible or _quit_dialog.visible or not world.visible or paused or _sound_muted:return
+	var weight:=0.0
+	var best:=Simulation.NONE
+	for cell in cells:
+		if sim.fog_enabled and not sim.revealed.has(cell):continue
+		var candidate:=_world_audio_weight(Vector3(cell.x,.25,cell.y))
+		if candidate>weight:
+			weight=candidate
+			best=cell
+	if best!=Simulation.NONE:_play_action_at("lava_crust_break",best,_mechanism_voices,-3.0)
 
 func _on_rockfall_warning_started(cell:Vector2i)->void:
 	if _sound_muted or not world.visible or paused or graphics_menu.visible or _evacuation_dialog.visible or _quit_dialog.visible or (sim.fog_enabled and not sim.revealed.has(cell)):
@@ -1219,6 +1395,8 @@ func _evacuate_selected_miner() -> void:
 		return
 	if not sim.can_evacuate_worker(_selected_miner):
 		return
+	_building_to_return = Simulation.NONE
+	_evacuation_dialog.title = "Эвакуировать шахтёра?"
 	_evacuation_index = _selected_miner
 	_evacuation_dialog.dialog_text = "Шахтёр %d покинет эту миссию и не сможет вернуться.\nЕсли нужный навык есть только у него,\nкоманде придётся обучить замену." % (_evacuation_index + 1)
 	_cancel_follow_hold()
@@ -1238,6 +1416,13 @@ func _close_evacuation_modal() -> void:
 	_sync_mine_foley(0.0)
 
 func _confirm_miner_evacuation() -> void:
+	if _building_to_return != Simulation.NONE:
+		var cell := _building_to_return
+		_building_to_return = Simulation.NONE
+		_close_evacuation_modal.call_deferred()
+		if world.visible and mode=="dig" and current_id=="t03" and _selected_structure==cell:
+			_finish_building_return(cell)
+		return
 	var index := _evacuation_index
 	_evacuation_index = -1
 	_close_evacuation_modal.call_deferred()
@@ -1435,13 +1620,19 @@ func _on_tile_pressed(cell: Vector2i) -> void:
 	if mode == "dig" and _known_parked(cell):
 		_play_ui_cue("ui_select")
 		_selected_parked = cell
-		_selected_structure = Vector2i(-1, -1)
+		_selected_structure = cell if sim.parked_vehicles[cell].get("on_super_pad",false) else Vector2i(-1,-1)
 		_selected_vehicle = -1
 		_sync_structure_inspection()
 		return
 	_selected_parked = Vector2i(-1, -1)
 	_selected_vehicle = -1
 	_selected_miner = -1
+	if mode=="dig" and sim.construction_sites.has(cell):
+		_selected_structure=cell
+		_play_ui_cue("ui_select")
+		_sync_structure_inspection()
+		hud.render(sim)
+		return
 	var seam: bool = sim.battery_mode and sim.recharge_cells.has(cell)
 	var training_road: bool = mode == "dig" and _uses_training_road_reclaim() and sim.roads.has(cell)
 	_selected_structure = cell if sim.structures.has(cell) or (mode == "dig" and (seam or training_road)) else Vector2i(-1, -1)
@@ -1703,7 +1894,7 @@ func _upgrade_selected_vehicle() -> void:
 	hud.render(sim)
 
 func _known_parked(cell: Vector2i) -> bool:
-	return sim.vehicle_parking and (not sim.fog_enabled or sim.revealed.has(cell)) and sim.parked_vehicles.has(cell)
+	return (sim.vehicle_parking or sim.parked_vehicles.get(cell,{}).get("kind")=="rapid_rider") and (not sim.fog_enabled or sim.revealed.has(cell)) and sim.parked_vehicles.has(cell)
 
 
 func _can_inspect_parkable(index: int) -> bool:
@@ -1714,16 +1905,27 @@ func _can_inspect_parkable(index: int) -> bool:
 
 
 func _board_selected_parked() -> void:
-	if world.visible and mode == "dig" and _is_selectable_miner(_selected_miner) and _known_parked(_selected_parked):
-		sim.request_parked_board(_selected_miner, _selected_parked)
-		_sync_structure_inspection()
+	if not world.visible or mode!="dig" or not _known_parked(_selected_parked):return
+	var rig:Dictionary=sim.parked_vehicles[_selected_parked]
+	if sim.has_independent_driver_request(_selected_parked) and (rig.get("driver_requested",false) or not _is_selectable_miner(_selected_miner)):
+		sim.request_empty_vehicle_driver(_selected_parked)
+	elif _is_selectable_miner(_selected_miner):
+		sim.request_parked_board(_selected_miner,_selected_parked)
+	_sync_structure_inspection()
+	hud.render(sim)
 
 
 func _dismount_selected_vehicle() -> void:
 	if not world.visible or not _can_inspect_parkable(_selected_vehicle):
 		return
 	var index := _selected_vehicle
-	sim.request_dismount(index)
+	# Keep the visible parked chassis pointed where the driver stopped.
+	var rig:=world.fleets.get(index) as Node3D
+	var yaw_deg:=-1
+	if is_instance_valid(rig) and sim.workers[index].vehicle in Simulation.PARK_HEADING_KINDS:
+		var forward:=rig.global_basis.z
+		yaw_deg=posmod(roundi(rad_to_deg(atan2(forward.x,forward.z))),360)
+	sim.request_dismount(index,yaw_deg)
 	if _is_selectable_miner(index):
 		_selected_vehicle = -1
 		_selected_miner = index
@@ -1733,12 +1935,28 @@ func _dismount_selected_vehicle() -> void:
 func _return_selected_vehicle() -> void:
 	if not world.visible or graphics_menu.visible or pause_menu.visible or mode != "dig":
 		return
+	if sim.parked_return_value(_selected_parked)>0:
+		if sim.request_return_empty_vehicle(_selected_parked):_selected_parked=Simulation.NONE
+		_sync_structure_inspection()
+		hud.render(sim)
+		return
 	if sim.building_return_value(_selected_structure)!=Vector2i.ZERO:
-		var building_cell:=_selected_structure
-		if sim.request_return_building(building_cell):
-			world.announce_building_departure(building_cell,sim.elapsed_active_seconds())
-			_selected_structure=Simulation.NONE
-		_sync_structure_inspection();hud.render(sim)
+		var cell:=_selected_structure
+		if current_id=="t03" and sim.building_return_error(cell).is_empty():
+			if _evacuation_dialog.visible:return
+			var paid:Vector2i=sim.building_return_value(cell)
+			_building_to_return=cell
+			_evacuation_index=-1
+			_evacuation_dialog.title="Отправить здание на корабль?"
+			_evacuation_dialog.dialog_text="%s исчезнет. На месте останется %d руды и %d энергокристаллов. Склад получит их только после доставки. Питание может отключиться." % [Simulation.BUILDINGS.get(sim.structures[cell].kind,"Здание"),paid.x,paid.y]
+			if sim.structures[cell].level>1:_evacuation_dialog.dialog_text+=" Улучшения не возвращаются."
+			_cancel_follow_hold()
+			_evacuation_dialog.popup_centered_clamped(Vector2i(475,200),0.90)
+			_evacuation_dialog.get_cancel_button().grab_focus()
+			world.orbit_input_blocked=true
+			world.animation_paused=true
+			_sync_mine_ambience();_sync_mine_foley(0.0)
+		else:_finish_building_return(cell)
 		return
 
 	var index := _selected_vehicle if _selected_vehicle >= 0 else _selected_miner
@@ -1753,15 +1971,42 @@ func _return_selected_vehicle() -> void:
 	_sync_structure_inspection()
 	hud.render(sim)
 
+func _idle_building_occupant(cell:Vector2i)->int:
+	if current_id!="t03" or mode!="dig" or sim.building_return_value(cell)==Vector2i.ZERO:return -1
+	for i in sim.workers.size():
+		var w:Dictionary=sim.workers[i]
+		if w.cell==cell and w.state=="idle" and w.cargo.is_empty() and _is_selectable_miner(i):return i
+	return -1
+
+func _select_building_occupant()->void:
+	if not world.visible or paused or graphics_menu.visible or pause_menu.visible or _evacuation_dialog.visible:return
+	var i:=_idle_building_occupant(_selected_structure)
+	if i<0:return
+	_on_miner_pressed(i)
+	sim.message="Шахтёр выбран. ПКМ по свободному полу, чтобы освободить площадку."
+	hud.render(sim)
+
+func _finish_building_return(cell:Vector2i)->void:
+	if sim.request_return_building(cell):
+		world.announce_building_departure(cell,sim.elapsed_active_seconds())
+		_selected_structure=Simulation.NONE
+	_sync_structure_inspection();hud.render(sim)
+
 func _sync_parking_inspection() -> void:
 	if world.has_signal("parked_vehicle_pressed"):
 		world.set("selected_parked_vehicle", _selected_parked if _known_parked(_selected_parked) else Vector2i(-1, -1))
 	if mode == "dig" and _known_parked(_selected_parked):
 		var rig: Dictionary = sim.parked_vehicles[_selected_parked]
 		var miner: Dictionary = sim.workers[_selected_miner] if _is_selectable_miner(_selected_miner) else {}
-		var licensed: bool = miner.get("pilot", false) if rig.kind == "tunnel_scout" else not (sim.strict_driver or rig.kind in ["hover_scout", "loader_dozer"]) or miner.get("driver", false)
+		var licensed: bool = miner.get("sailor",false) if rig.kind=="rapid_rider" else miner.get("pilot", false) if rig.kind == "tunnel_scout" else not (sim.strict_driver or rig.get("independent_driver",false) or rig.kind in ["hover_scout", "loader_dozer"]) or miner.get("driver", false)
 		var vacant: bool = miner.get("state", "") == "idle" and miner.get("cargo", "").is_empty() and miner.get("cargo_units", []).is_empty()
-		hud.set_parking_inspection("board", rig.kind, licensed and vacant, miner.get("state", "") == "boarding_parked")
+		if sim.has_independent_driver_request(_selected_parked) and rig.get("driver_requested",false):
+			hud.set_parking_inspection("cancel_board",rig.kind,true)
+		elif sim.has_independent_driver_request(_selected_parked) and miner.is_empty():
+			var boarding:bool=sim.workers.any(func(w):return w.state=="boarding_parked" and w.target==_selected_parked)
+			hud.set_parking_inspection("auto_board",rig.kind,true,boarding)
+		else:
+			hud.set_parking_inspection("board", rig.kind, licensed and vacant and sim._rider_board_powered(rig), miner.get("state", "") == "boarding_parked")
 	elif mode == "dig" and _can_inspect_parkable(_selected_vehicle):
 		var driver: Dictionary = sim.workers[_selected_vehicle]
 		var dry: bool = sim.cells.get(driver.cell, "") in ["floor", "rubble"] and not sim.structures.has(driver.cell) and not sim._is_pad_approach(driver.cell) and not sim._is_dock_approach(driver.cell)
@@ -1803,70 +2048,135 @@ func _miner_task_hint(miner: Dictionary) -> String:
 		"collecting": return "Идёт за добычей"
 		"hauling": return "Несёт на склад"
 		"repairing": return "Ремонтирует" if at_target else "Идёт на ремонт"
+		"fetching_tool": return "Получает ключ" if at_target and miner.get("tool_pending","")=="spanner" else "Идёт за ключом" if miner.get("tool_pending","")=="spanner" else "Получает инструмент" if at_target else "Идёт за инструментом"
 		"direct_move": return "Идёт"
 		"feeding": return "Ест" if at_target else "Идёт за едой"
 		"upgrading_belt": return "Тренируется" if at_target else "Идёт на тренировку"
 	return ""
 
-func _path_to_power_hint() -> String:
+const M02_RESERVE_MESSAGE := "G → запас. Резервная галерея открыта."
+
+const POWER_CHAIN_FIVE := ["1/5", "2/5", "3/5", "4/5", "5/5"]
+const POWER_CHAIN_SIX := ["1/6", "2/6", "3/6", "4/6", "5/6"]
+
+func _path_to_power_hint(steps: Array = POWER_CHAIN_FIVE) -> String:
 	if sim.finished:
 		return "Электростанция подключена."
+	# Brief event override, not a mandatory task: the next normal action
+	# replaces the message and restores the actual construction step.
+	if current_id == "m02" and sim.message == M02_RESERVE_MESSAGE and sim.revealed.has(Campaign.PATH_TO_POWER_RESERVE) and sim.piles.has(Campaign.PATH_TO_POWER_RESERVE):
+		return "G → запас в восточной галерее. Затем продолжайте стройку."
 	var pad: Dictionary = {}
 	for building in sim.structures.values():
 		if building.kind == "teleport_pad" and int(building.get("level", 1)) >= int(pad.get("level",0)):
 			pad = building
-	var funded_station := false
-	var funded_pad := false
-	for site in sim.construction_sites.values():
-		funded_station = funded_station or site.kind == "power_station"
-		funded_pad = funded_pad or site.kind == "teleport_pad"
-	if funded_station:
-		return "Электростанция: шахтёры доставляют материалы."
+	var station_site:=Simulation.NONE
+	var pad_site:=Simulation.NONE
+	for cell in sim.construction_sites:
+		var site:Dictionary=sim.construction_sites[cell]
+		if site.kind=="power_station" and station_site==Simulation.NONE:station_site=cell
+		elif site.kind=="teleport_pad" and pad_site==Simulation.NONE:pad_site=cell
+	if station_site!=Simulation.NONE:
+		return _supply_progress_hint(station_site,steps[4] + " · Электростанция")
 	if sim.structures[sim.base].level < 2:
 		if sim.ore < 5 and sim.studs == 0:
-			return _path_to_power_shortage("1/5", "Нужно 5 руды")
-		return "1/5 · Улучшите склад (7) · %s." % ("1 блок" if sim.studs > 0 else "5 руды")
+			return _path_to_power_shortage(steps[0], "ore", 5)
+		return steps[0] + " · Нажмите 7 → щёлкните по складу · %s." % ("1 блок" if sim.studs > 0 else "5 руды")
 	if not sim.roads.values().has(true):
 		if sim.construction_sites.values().any(func(site): return site.kind == "road"):
-			return "2/5 · Шахтёры укладывают путь."
+			return steps[1] + " · Шахтёры укладывают путь."
 		if sim.ore < 2:
-			return _path_to_power_shortage("2/5", "Нужно 2 руды")
-		return "2/5 · Проложите путь рядом со складом (2) · 2 руды."
+			return _path_to_power_shortage(steps[1], "ore", 2)
+		return steps[1] + " · 2 → клетка у склада: энергопуть · 2 руды."
 	if pad.is_empty():
-		if funded_pad:
-			return "3/5 · Шахтёры строят телеплощадку."
+		if pad_site!=Simulation.NONE:
+			return _supply_progress_hint(pad_site,steps[2] + " · Телеплощадка")
 		if sim.ore < 8:
-			return _path_to_power_shortage("3/5", "Нужно 8 руды")
-		return "3/5 · Поставьте телеплощадку у пути (4) · 8 руды."
+			return _path_to_power_shortage(steps[2], "ore", 8)
+		return steps[2] + " · 4 → свободная клетка у пути: телеплощадка · 8 руды."
 	if int(pad.get("level", 1)) < 2:
 		if sim.ore < 5 and sim.studs == 0:
-			return _path_to_power_shortage("4/5", "Нужно 5 руды")
-		return "4/5 · Улучшите телеплощадку (7) · %s." % ("1 блок" if sim.studs > 0 else "5 руды")
+			return _path_to_power_shortage(steps[3], "ore", 5)
+		return steps[3] + " · 7 → щёлкните по телеплощадке · %s." % ("1 блок" if sim.studs > 0 else "5 руды")
 	if sim.crystals < 2:
-		return _path_to_power_shortage("5/5", "Нужны 2 кристалла")
+		return _path_to_power_shortage(steps[4], "crystal", 2)
 	if sim.ore < 12:
-		return _path_to_power_shortage("5/5", "Нужно 12 руды")
-	return "5/5 · Постройте электростанцию рядом с сетью (3)."
+		return _path_to_power_shortage(steps[4], "ore", 12)
+	return steps[4] + " · 3 → клетка у сети: электростанция. Мало места? Продлите путь."
 
-func _path_to_power_shortage(stage: String, needs: String) -> String:
-	if needs.contains("руд") and sim.piles.has(Vector2i(4,3)):
-		return "%s · %s. Соберите запас у склада (G)." % [stage, needs]
-	if _matches_current_layout():
+# Reservations are not deliveries. Pausing dispatch still lets existing carriers finish.
+func _supply_progress_hint(cell:Vector2i,title:String)->String:
+	var site:Dictionary=sim.construction_sites[cell]
+	var fences:=int(site.get("barriers_placed",Simulation.CONSTRUCTION_BARRIER_COUNT))
+	var en_route:=0
+	for worker in sim.workers:
+		if worker.supply_site==cell and worker.state=="supply_deliver" and not worker.cargo.is_empty():en_route+=1
+	if fences<Simulation.CONSTRUCTION_BARRIER_COUNT:
+		if not sim.site_barrier_priority_enabled():
+			return "Ограды %d/%d · %s" % [fences,Simulation.CONSTRUCTION_BARRIER_COUNT,"В пути: %d. Затем пауза." % en_route if en_route else "Пауза. Включите «Ограды»."]
+		return "%s: ограды %d/%d%s" % [title,fences,Simulation.CONSTRUCTION_BARRIER_COUNT," · в пути %d" % en_route if en_route else ""]
+	return "%s: груз %d/%d%s" % [title,int(site.delivered),int(site.total)," · в пути %d" % en_route if en_route else ""]
+
+func _path_to_power_shortage(stage: String, kind: String, units: int, show_balance := false, missing_pad := false) -> String:
+	var needs := ("Нужно %d руды" if kind=="ore" else "Нужны %d кристалла") % units
+	var available := int(sim.ore if kind=="ore" else sim.crystals)
+	if show_balance and kind=="ore":
+		needs = "На складе %d/%d руды" % [available,units]
+	var known:Dictionary=sim.revealed if sim.fog_enabled else sim.cells
+	var incoming := 0
+	var claimed := 0
+	for worker in sim.workers:
+		if worker.state=="collecting" and worker.pile_kind==kind:
+			claimed+=1
+		if worker.state!="hauling": continue
+		var carried:Array=worker.get("cargo_units",[])
+		incoming+=carried.count(kind) if not carried.is_empty() else int(worker.cargo==kind)
+	if incoming>0 and available+incoming>=units:
+		return "%s · Груз в пути: %d. Дождитесь сдачи на склад." % [stage,incoming]
+	if claimed>0 and available+incoming+claimed>=units:
+		return "%s · Шахтёры уже забирают груз для склада." % stage
+	for cell in sim.piles:
+		if not known.has(cell) or int(sim.piles[cell].get(kind,0))<=0: continue
+		var location := "в восточной галерее" if current_id=="m02" and cell==Campaign.PATH_TO_POWER_RESERVE else "у склада" if current_id=="m02" and cell==Vector2i(4,3) else "на разведанном полу"
+		return "%s · G → запас %s. %s." % [stage,location,needs]
+	for cell in known:
+		if sim.cells.get(cell)!=kind: continue
+		for d in GRID_EDGES:
+			if known.has(cell+d) and sim.cells.get(cell+d) in ["floor","rubble","base"]:
+				return "%s · Бур → %s. %s." % [stage,"рудная жила" if kind=="ore" else "зелёная жила",needs]
+	if current_id=="m02" and _matches_current_layout():
 		var gate := Campaign.PATH_TO_POWER_GATE
-		if sim.cells.get(gate, "") in DIGGABLE_WALLS:
+		if sim.revealed.has(gate) and sim.cells.get(gate, "") in DIGGABLE_WALLS:
 			for worker in sim.workers:
 				if worker.target == gate and worker.state == "digging" and worker.path.is_empty() and float(worker.progress) > 0.0:
 					return "%s · %s. Бурение восточного прохода: %d%%." % [stage, needs, clampi(floori(float(worker.progress) * 100.0), 0, 99)]
 			if sim.queued.has(gate):
 				return "%s · %s. Отмеченная стена на востоке в очереди." % [stage, needs]
 			return "%s · %s. Бурите отмеченную стену на востоке." % [stage, needs]
-		if sim.piles.has(Campaign.PATH_TO_POWER_RESERVE):
-			return "%s · %s. Соберите резерв в восточной галерее (G)." % [stage, needs]
-	return "%s · %s. Заберите добычу (G) или разберите лишний путь." % [stage, needs]
+		
+	# Only when the visible face, piles and incoming loads are exhausted. Never
+	# advertise a free refund on a connection that still powers a building.
+	if current_id=="t03" and show_balance and kind=="ore":
+		if incoming>0 or claimed>0:
+			return "%s · %s. Дождитесь сдачи оставшегося груза." % [stage,needs]
+		if missing_pad:
+			if sim.roads.has(_selected_structure):
+				if sim.preview_training_road_reclaim(_selected_structure):
+					return "%s · %d/%d руды. Лишний путь: «Разобрать» (+2)." % [stage,available,units]
+				return "%s · %d/%d руды. Этот путь нужен. Нет лишнего? Esc → заново." % [stage,available,units]
+			return "%s · %d/%d руды. Проверьте лишний путь (1); иначе Esc → заново." % [stage,available,units]
+		if sim.roads.has(_selected_structure):
+			return "%s · %s. Нужный путь не снять: выберите станцию → «На корабль»." % [stage,needs] if not sim.preview_training_road_reclaim(_selected_structure) else "%s · %s. Лишний путь: «Разобрать» вернёт 2." % [stage,needs]
+		if sim.structures.get(_selected_structure,{}).get("kind","")=="power_station":
+			if _idle_building_occupant(_selected_structure)>=0:
+				return "%s · Шахтёр на станции. «Выбрать шахтёра» → ПКМ на пол." % stage
+			return "%s · %s. «На корабль»: материалы останутся у станции." % [stage,needs]
+		return "%s · %s. Жила пуста. Выберите путь или станцию (1)." % [stage,needs]
+	return ("%s · %s. Заберите добычу (G) или разберите лишний путь." if _uses_training_road_reclaim() else "%s · %s. Добудьте ресурс и доставьте его на склад.") % [stage, needs]
 
 func _uses_training_road_reclaim() -> bool:
-	# Both authored Path to Power layouts start without prebuilt paths.
-	return current_id == "m02"
+	# Both lessons start without prebuilt paths. The simulation rejects the last live connection.
+	return current_id == "m02" or (current_id == "t03" and sim.require_building == Simulation.TRAINING_POWER_UPGRADE_GOAL)
 
 func _reclaim_selected_road() -> void:
 	if not world.visible or graphics_menu.visible or mode != "dig" or not _uses_training_road_reclaim():
@@ -1877,11 +2187,23 @@ func _reclaim_selected_road() -> void:
 	_sync_structure_inspection()
 	hud.render(sim)
 
+func _cancel_selected_site()->void:
+	if not world.visible or paused and pause_menu.visible or graphics_menu.visible or mode!="dig":return
+	if sim.cancel_construction(_selected_structure):
+		_selected_structure=Simulation.NONE
+		_sync_structure_inspection()
+		hud.render(sim)
+
 func _sync_structure_inspection() -> void:
 	if _follow_held_key != KEY_NONE and _follow_selection_index() != _follow_held_owner:
 		_cancel_follow_hold()
 	hud.begin_inspection_update()
 	_collect_structure_inspection()
+	var site:Dictionary=sim.construction_sites.get(_selected_structure,{})
+	if mode=="dig" and not site.is_empty() and not sim.finished and not sim.failed and (not sim.fog_enabled or sim.revealed.has(_selected_structure)):
+		var remain:Vector3i=sim.site_remaining_materials(_selected_structure)
+		hud.set_site_inspection("Руда %d · блоки %d · ЭК %d"%[remain.x,remain.y,remain.z])
+	else:hud.set_site_inspection("")
 	hud.end_inspection_update()
 
 
@@ -1896,7 +2218,9 @@ func _recovery_objective_hint() -> String:
 	if current_id == "m09":
 		if sim.recovered_vehicle:
 			return "Шахтёры дошли до транспорта."
-		return "Дойдите до транспорта." if sim.revealed.has(sim.recover_cell) else "Найдите транспорт."
+		if not sim.revealed.has(sim.recover_cell):return "Найдите транспорт."
+		var assigned:bool=sim.workers.any(func(w):return w.state=="recovering" and not w.path.is_empty() and w.path.back()==sim.recover_cell)
+		return "Шахтёр идёт к транспорту." if assigned else "Транспорт обнаружен. Дождитесь шахтёра."
 	if sim.recovered_vehicle:
 		return "Экскаватор вернулся на базу."
 	if sim.workers.any(func(w): return w.state == "recovery_return"):
@@ -1914,6 +2238,10 @@ func _recovery_objective_hint() -> String:
 					return "Отметьте материалы у склада для сбора (G)."
 				return "Постройте станцию воздуха рядом со складом (5)."
 			return "Выберите станцию воздуха и обучите водителя."
+		if current_id=="m06" and sim.strict_driver:
+			if sim.workers.any(func(w):return w.state=="recovering" and w.get("driver",false) and not w.path.is_empty() and w.path.back()==sim.recover_cell):
+				return "Водитель идёт за экскаватором."
+			return "Свободный водитель сам заберёт экскаватор."
 		return "Дойдите до экскаватора."
 	if sim.strict_explosives_training and not sim.workers.any(func(w): return w.get("explosives_expert", false)):
 		if int(sim.structures.get(sim.base,{}).get("level",0)) < 2:
@@ -1923,6 +2251,16 @@ func _recovery_objective_hint() -> String:
 		if sim.workers.any(func(w): return w.state == "training_explosives"):
 			return "Дождитесь, пока подрывник закончит обучение."
 		return "Выберите склад и обучите подрывника."
+	if current_id=="m06" and sim.strict_explosives_training:
+		# Use only surveyed rock. Old saves and unopened rooms reveal no target.
+		var barrier:=Vector2i(-1,-1)
+		for p in sim.revealed:
+			if sim.cells.get(p)=="hard_rock":
+				barrier=p
+				break
+		if barrier==Vector2i(-1,-1):return "1: пробурите обычную стену у склада."
+		if sim.blast_cells.has(barrier):return "Заряд назначен. Дождитесь подрывника."
+		return "9: укажите разведанную твёрдую стену."
 	return "Откройте проход к экскаватору."
 
 
@@ -1997,6 +2335,41 @@ func _power_reserve_practice_hint() -> String:
 	return "На складе есть кристалл. Проверьте подключение станции."
 
 
+# The vehicle lesson's marker follows the instruction, not a destination
+# that the trainee cannot yet use. Only the authored lesson supplies this state.
+func _transport_lesson_target(lesson:Dictionary) -> Vector2i:
+	if lesson.is_empty() or sim.finished or sim.truck_delivered<sim.truck_delivery_goal:return Simulation.NONE
+	if not lesson.water:
+		if sim.workers.any(func(w):return w.vehicle=="rapid_rider"):return Simulation.LESSON_WATER_TARGET
+		for worker in sim.workers:
+			if worker.has("rapid_berth"):return worker.rapid_berth
+		return sim.get_training_rider_dock()
+	if not lesson.flight:
+		if sim.workers.any(func(w):return w.vehicle=="tunnel_scout"):return Simulation.LESSON_FLIGHT_TARGET
+		if sim.workers.any(func(w):return w.get("pilot",false)):
+			for at in sim.parked_vehicles:
+				if sim.parked_vehicles[at].get("kind","")=="tunnel_scout":return at
+		for at in sim.structures:
+			if sim.structures[at].kind=="teleport_pad" and sim.structures[at].powered:return at
+	return Simulation.NONE
+
+func _tunnel_lesson_status() -> String:
+	var face:=Vector2i(4,2)
+	var resource:=Vector2i(5,2)
+	if sim.finished:return "Кристалл доставлен: 1/1."
+	if not sim.workers.any(func(w):return w.get("explosives_expert",false)):
+		world.lesson_display_cell=sim.base
+		if sim.structures.get(sim.base,{}).get("level",1)<2:return "Улучшите склад до II уровня (7)."
+		if sim.workers.any(func(w):return w.state=="training_explosives"):return "Шахтёр проходит обучение на складе."
+		return "Выберите склад (1) и обучите специалиста."
+	if sim.cells.get(face)=="hard_rock":
+		world.lesson_display_cell=face
+		return "Специалист открывает проход." if sim.blast_cells.has(face) else "Специалист готов. Укажите стену под стрелкой (9)."
+	if sim.cells.get(resource)=="crystal":
+		world.lesson_display_cell=resource
+		return "Проход открыт. Отметьте кристалл (1)."
+	return "Дождитесь доставки кристалла на склад."
+
 func _truck_lesson_hint() -> String:
 	var progress := "%d/%d" % [mini(sim.truck_delivered, sim.truck_delivery_goal), sim.truck_delivery_goal]
 	var lesson:Dictionary=sim.vehicle_lesson()
@@ -2049,6 +2422,10 @@ func _drill_relay_hint() -> String:
 	var classic:bool=sim.classic_drill_relay()
 	var faces:Array=Campaign.DrillRelay.CLASSIC_FACES if classic else Campaign.DRILL_RELAY_FACES
 	if classic and sim.cells.get(Campaign.DrillRelay.CLASSIC_HAND_FACE)=="dirt":
+		if current_id=="t07" and sim.queued.has(Campaign.DrillRelay.CLASSIC_HAND_FACE):
+			if pilot.target==Campaign.DrillRelay.CLASSIC_HAND_FACE and pilot.state=="digging" and pilot.path.is_empty() and pilot.progress>0.:
+				return "1/4 · Шахтёр бурит вручную."
+			return "1/4 · Бурение назначено."
 		return "1/4 · Отметьте грунтовую стену (1). Шахтёр пробурит её вручную."
 	var rigs := ["small_digger","granite_grinder","chrome_crusher"]
 	var names := ["Small Digger","Granite Grinder","Chrome Crusher"]
@@ -2058,6 +2435,9 @@ func _drill_relay_hint() -> String:
 			continue
 		var name: String = names[stage]
 		if pilot.vehicle == rigs[stage]:
+			if current_id=="t07" and classic and sim.queued.has(face):
+				var active:bool=pilot.target==face and pilot.state=="digging" and pilot.path.is_empty() and pilot.progress>0.
+				return "%d/4 · %s: %s" % [stage+2,name,"идёт бурение." if active else "бурение назначено."]
 			return "%d/%d · %s: отметьте рыхлый грунт (1)." % [stage+(2 if classic else 1),4 if classic else 3,name]
 		if not pilot.vehicle.is_empty():
 			return "Выберите текущую машину, нажмите «Выйти», затем пересядьте в %s." % name
@@ -2074,6 +2454,45 @@ func _drill_relay_hint() -> String:
 		return "Шахтёр несёт кристалл на склад."
 	return "Отметьте свободный кристалл для доставки на склад (G)."
 
+
+# Only already-surveyed M18 infrastructure can suggest a repair. Old layouts
+# without the surviving Support Station keep the ordinary stock objective.
+func _oresome_repair_stage() -> String:
+	var gap := Vector2i(2,8)
+	var station := Vector2i(1,6)
+	if sim.finished or sim.failed or not sim.stored_crystal_goal or not sim.revealed.has(gap) or not sim.revealed.has(station):
+		return ""
+	var support: Dictionary = sim.structures.get(station,{})
+	if support.get("kind","") != "support_station" or support.get("powered",false):
+		return ""
+	if sim.cells.get(gap) == "rubble":return "rubble"
+	if sim.cells.get(gap) == "floor" and not sim.roads.has(gap):return "road"
+	return ""
+
+func _oresome_field_hint() -> String:
+	var stock := "Склад %d/%d." % [sim.crystals,sim.goal]
+	match _oresome_repair_stage():
+		"rubble":return stock + " Расчистите завал у склада (1)."
+		"road":return stock + " Проложите энергопуть на расчищенной клетке (2)."
+	return stock
+
+func _air_repair_stage() -> String:
+	var gap:=Vector2i(2,8)
+	var support:=Vector2i(1,8)
+	if not sim.oxygen_economy or sim.finished or sim.failed or sim.oxygen_rate()>=0.:return ""
+	if not sim.revealed.has(gap) or not sim.revealed.has(support):return ""
+	var station:Dictionary=sim.structures.get(support,{})
+	if station.get("kind","")!="support_station":return ""
+	if sim.cells.get(gap)=="rubble":return "rubble"
+	if sim.cells.get(gap)=="floor" and not sim.roads.has(gap):return "road"
+	return "" if station.get("powered",false) else "power"
+
+func _air_raiders_hint() -> String:
+	match _air_repair_stage():
+		"rubble":return "Воздух убывает. Расчистите завал у склада (1)."
+		"road":return "Воздух убывает. Проложите путь на расчищенной клетке (2)."
+		"power":return "Воздух убывает. Проверьте питание станции воздуха."
+	return "На складе %d/%d крист." % [sim.crystals,sim.goal]
 
 func _lava_escape_hint() -> String:
 	if sim.finished:
@@ -2115,7 +2534,7 @@ func _ice_spy_hint() -> String:
 	if sim.revealed.has(landing) and sim.cells.get(landing) == "rubble":
 		if sim.queued.has(landing):
 			return "Расчистка завала назначена · " + stock
-		return "Завал замедляет проход. Расчистка: 1 → завал."
+		return stock + " · Завал замедляет проход (1)."
 	var source: Vector2i = sim._landslide_source
 	var risk: Dictionary = sim.collapse_sources.get(source, {})
 	if sim.revealed.has(source) and not sim.reinforced_walls.has(source) \
@@ -2124,6 +2543,99 @@ func _ice_spy_hint() -> String:
 		return "Укрепите осыпающуюся стену (H) · " + stock
 	return "Следите за воздухом · " + stock
 
+
+# Only the two base training desks use these contextual steps. Other tasks,
+# including optional practices, keep their own instructions.
+func _training_power_hint(defence: bool) -> String:
+	if sim.finished:
+		return "Монстр ушёл. База в безопасности." if defence else "Станция воздуха работает. Цепочка готова."
+	if sim.failed:
+		return sim.message
+	if not sim.roads.values().has(true):
+		if not sim.roads.is_empty():return "Соедините энергопуть со складом."
+		if sim.construction_sites.values().any(func(s):return s.kind=="road"):return "1/3 · Материалы везут на энергопуть."
+		return "1/3 · Энергопуть (2) рядом со складом."
+	if not sim._has_powered_building("power_station"):
+		if sim.structures.values().any(func(b):return b.kind=="power_station"):return "2/3 · Подключите электростанцию к сети."
+		if sim.construction_sites.values().any(func(s):return s.kind=="power_station"):return "2/3 · Строится электростанция. Дождитесь сдачи."
+		return "2/3 · Электростанция (3) рядом с сетью."
+	var target := "energy_fence" if defence else "support_station"
+	if sim._has_powered_building(target):
+		if defence and sim.monsters.any(func(m):return m.state=="retreating"):
+			return "Монстр отступает. Дождитесь его ухода."
+		return "Ограда под током. Дождитесь монстра." if defence else "Станция воздуха работает."
+	if sim.structures.values().any(func(b):return b.kind==target):
+		return "Подключите ограду к сети." if defence else "Подключите станцию воздуха к сети."
+	if sim.construction_sites.values().any(func(s):return s.kind==target):
+		return "3/3 · Материалы везут на стройку."
+	return "3/3 · Ограда (F) рядом с энергопутём." if defence else "3/3 · Станция воздуха (5) рядом с сетью."
+
+
+func _first_movement_lesson_hint() -> String:
+	if sim.finished:return "Шахтёр прибыл. Кристалл на складе."
+	if sim.workers.is_empty():return ""
+	var w:Dictionary=sim.workers[0]
+	if not sim.move_goal_reached:
+		if w.state=="direct_move" and w.target==sim.move_goal_cell:return "Шахтёр идёт к метке. Дождитесь прибытия."
+		return "ПКМ по золотой метке на полу." if _selected_miner==0 else "ЛКМ по шахтёру: выберите его."
+	if w.state=="hauling" and w.cargo=="crystal":return "Шахтёр несёт кристалл на склад."
+	if w.state=="collecting":return "Шахтёр идёт за добычей."
+	if sim.piles.values().any(func(p):return int(p.get("crystal",0))>0):
+		return "Кристалл на полу. Дождитесь автосбора." if sim.auto_collect else "G → щёлкните по кристаллу на полу."
+	if sim.queued.has(Vector2i(4,1)) or (w.state=="digging" and sim.cells.get(w.target)=="crystal"):return "Бурение жилы назначено. Дождитесь добычи."
+	return "Метка достигнута. 1 → зелёную жилу: добыть кристалл."
+
+func _first_tools_lesson_hint() -> String:
+	if sim.finished:return "Инструменты получены. Кристалл на складе."
+	if sim.workers.is_empty():return ""
+	var w:Dictionary=sim.workers[0]
+	var kit:Array=w.get("tools",[])
+	var labels:Dictionary={"drill":"Бур","shovel":"Лопата","hammer":"Молоток"}
+	if w.state=="fetching_tool":
+		return "Шахтёр идёт на склад: «%s»." % labels.get(w.get("tool_pending",""),"Инструмент")
+	var gate:=Vector2i(4,2)
+	if "drill" in kit and sim.revealed.has(gate) and sim.cells.get(gate)=="wall":
+		world.lesson_display_cell=gate
+		return "Нужный проход: бурение назначено." if sim.queued.has(gate) else "1 → стену под стрелкой: здесь нужный проход."
+	if "shovel" in kit and not "hammer" in kit and sim.revealed.has(gate) and sim.cells.get(gate)=="rubble":
+		world.lesson_display_cell=gate
+		if sim.queued.has(gate):return "Расчистка идёт. Затем возьмите «Молоток»."
+		return "Расчистка (1) по желанию. Молоток возьмите на складе."
+	for tool in ["drill","shovel","hammer"]:
+		if tool in kit:continue
+		if w.state != "idle":
+			return "После работы возьмите на складе «%s»." % labels[tool]
+		return ("Нажмите «%s» в панели шахтёра." if _selected_miner==0 else "ЛКМ по шахтёру → «%s».") % labels[tool]
+	if w.state=="hauling":return "Шахтёр несёт добычу на склад."
+	if sim.piles.values().any(func(p):return int(p.get("crystal",0))>0):
+		return "Дождитесь доставки кристалла." if sim.auto_collect else "G → отметьте кристалл для доставки."
+	var seam:=Vector2i(5,2)
+	if sim.revealed.has(seam) and sim.cells.get(seam)=="crystal":
+		world.lesson_display_cell=seam
+		if sim.queued.has(seam):return "Бурение жилы назначено. Затем доставьте кристалл."
+		return "1 → жилу под стрелкой. Укрепление (H) необязательно." if sim.reinforced_walls.is_empty() else "1 → зелёную жилу под стрелкой."
+	return "Дождитесь доставки кристалла на склад."
+
+# Only after the generator is actually operating in the construction lesson.
+# A replacement pad need not be upgraded once the power station already exists.
+func _t03_pad_recovery_hint() -> String:
+	var any_pad := false
+	for cell in sim.structures:
+		var b: Dictionary = sim.structures[cell]
+		if b.kind!="teleport_pad":continue
+		any_pad=true
+		if sim._connected.has(cell) and b.get("manual_off",false):
+			return "Выберите телеплощадку (1) → «Включить»."
+	for cell in sim.construction_sites:
+		if sim.construction_sites[cell].kind=="teleport_pad":
+			return _supply_progress_hint(cell,"Телеплощадка")
+	if any_pad:
+		return "Нет связи: соедините телеплощадку энергопутём (2)."
+	if sim.ore<8:
+		return _path_to_power_shortage("Нет площадки","ore",8,true,true)
+	if sim.ore<13 and sim.studs==0 and not sim._has_powered_building("power_station",2):
+		return "Нет площадки: %d/13 руды на стройку и улучшение. F4: обход." % sim.ore
+	return "Нет площадки. 4 → у энергопути: телеплощадка за 8 руды."
 
 func _collect_structure_inspection() -> void:
 	world.lesson_display_cell = Simulation.NONE
@@ -2140,24 +2652,50 @@ func _collect_structure_inspection() -> void:
 				hud.set_live_objective("Дождитесь, пока шахтёр установит и включит отпугиватель.")
 			else:
 				hud.set_live_objective("Выберите шахтёра → «Отпугнуть слизня» → метка.")
+	elif current_id=="t01" and sim.move_goal_cell!=Simulation.NONE:
+		hud.set_live_objective(_first_movement_lesson_hint())
+	elif current_id=="t02" and sim.strict_tools and sim.required_tools.has("hammer"):
+		hud.set_live_objective(_first_tools_lesson_hint())
+	elif current_id=="t06" and sim.require_road and sim.require_building=="support_station" and sim.staged_build:
+		hud.set_live_objective(_training_power_hint(false))
+	elif current_id=="t08" and sim.require_road and sim.defense_alert_enabled and sim.monster_goal==1:
+		hud.set_live_objective(_training_power_hint(true))
 	elif current_id == "m02":
 		hud.set_live_objective(_path_to_power_hint())
 	elif current_id == "m14" and sim.stored_crystal_goal and _matches_current_layout():
 		hud.set_live_objective(_lava_escape_hint())
+	elif current_id=="m18" and sim.stored_crystal_goal and sim.base==Vector2i(3,8):
+		hud.set_live_objective(_oresome_field_hint())
+	elif current_id=="m21" and sim.oxygen_economy and sim.base==Vector2i(3,8):
+		hud.set_live_objective(_air_raiders_hint())
+	elif current_id == "m22" and sim.base == LakeOfFireMap.STORE and sim.stored_crystal_goal:
+		var gate := _surveyed_lake_detour()
+		var stock := "На складе %d/%d." % [sim.crystals, sim.goal]
+		if gate != Simulation.NONE:
+			var action := "Бурение заказано." if sim.queued.has(gate) else ("Бурите ближний северный проход." if gate == LakeOfFireMap.NORTH[0] else "Бурите дальний северный проход.")
+			hud.set_live_objective(stock + " Юг затоплен. " + action)
+		else:
+			hud.set_live_objective(stock)
 	elif current_id == "m15" and sim.stored_crystal_goal and _matches_current_layout():
 		hud.set_live_objective(_ice_spy_hint())
 	elif current_id == "t03" and sim.require_building == Simulation.TRAINING_POWER_UPGRADE_GOAL:
 		if sim.finished:
 			hud.set_live_objective("Электростанция улучшена.")
 		elif sim._has_powered_building("power_station") and sim._has_powered_building("teleport_pad"):
-			hud.set_live_objective("Улучшите электростанцию (7 → щелчок по зданию).")
+			var final_hint := "Улучшите электростанцию (7 → щелчок по зданию)."
+			if sim.studs==0 and sim.ore<5:
+				final_hint = _path_to_power_shortage("6/6", "ore", 5, true)
+			hud.set_live_objective(final_hint)
 		elif sim._has_powered_building("power_station"):
-			hud.set_live_objective("Включите телеплощадку.")
+			hud.set_live_objective(_t03_pad_recovery_hint())
+		else:
+			hud.set_live_objective(_path_to_power_hint(POWER_CHAIN_SIX))
 	elif current_id == "t04" and sim.strict_driver and sim.truck_delivery_goal > 0 and _matches_current_layout():
 		hud.set_live_objective(_truck_lesson_hint())
 		var lesson:Dictionary=sim.vehicle_lesson()
-		if not lesson.is_empty() and sim.truck_delivered>=sim.truck_delivery_goal and not sim.finished:
-			world.lesson_display_cell=Simulation.LESSON_WATER_TARGET if not lesson.water else Simulation.LESSON_FLIGHT_TARGET if not lesson.flight else Simulation.NONE
+		world.lesson_display_cell=_transport_lesson_target(lesson)
+	elif current_id=="t05" and sim.strict_explosives_training and sim.base==Vector2i(2,3):
+		hud.set_live_objective(_tunnel_lesson_status())
 
 	elif current_id in ["m06", "m09", "m10"]:
 		hud.set_live_objective(_recovery_objective_hint())
@@ -2172,9 +2710,10 @@ func _collect_structure_inspection() -> void:
 	elif current_id == Campaign.POWER_RESERVE_PRACTICE_ID:
 		hud.set_live_objective(_power_reserve_practice_hint())
 	var road_selected: bool = mode == "dig" and _uses_training_road_reclaim() and sim.roads.has(_selected_structure)
-	hud.set_road_reclaim_inspection(road_selected,road_selected and sim.can_reclaim_training_road(_selected_structure))
+	hud.set_road_reclaim_inspection(road_selected,road_selected and sim.preview_training_road_reclaim(_selected_structure))
 	hud.set_defense_alert_inspection(sim.defense_alert_enabled,sim.defense_alert_active)
 	hud.set_pusher_available(sim.defense_alert_enabled and sim.classic_store_strike())
+	hud.set_spanner_available(sim.strict_repair)
 	world.selected_structure = _selected_structure if mode == "dig" and sim.structures.has(_selected_structure) else Vector2i(-1,-1)
 	var station: Dictionary = sim.structures.get(_selected_structure,{})
 	var show_power: bool = mode == "dig" and sim.can_toggle_structure_power(_selected_structure)
@@ -2235,7 +2774,11 @@ func _collect_structure_inspection() -> void:
 	var return_index:=_selected_vehicle if _selected_vehicle>=0 else _selected_miner if berth_selected else -1
 	var refundable: int = sim.vehicle_return_value(return_index) if mode == "dig" else 0
 	var building_paid:Vector2i=sim.building_return_value(_selected_structure) if mode=="dig" else Vector2i.ZERO
-	if building_paid!=Vector2i.ZERO:
+	hud._occupant_action.visible = building_paid!=Vector2i.ZERO and _idle_building_occupant(_selected_structure)>=0
+	var parked_paid:int=sim.parked_return_value(_selected_parked) if mode=="dig" else 0
+	if parked_paid>0:
+		hud.set_vehicle_return_inspection(true,sim.can_return_empty_vehicle(_selected_parked),parked_paid,sim.parked_vehicles[_selected_parked].get("kind")=="rapid_rider")
+	elif building_paid!=Vector2i.ZERO:
 		var reason:String=sim.building_return_error(_selected_structure)
 		hud.set_vehicle_return_inspection(true,reason.is_empty(),building_paid.y,false,building_paid.x,true,reason)
 	else:
@@ -2248,13 +2791,13 @@ func _collect_structure_inspection() -> void:
 		hud.set_belt_inspection(2 + int(miner.belt_level) if miner.has("belt_level") else 0,
 			sim.can_upgrade_belt(_selected_miner), miner.state == "upgrading_belt")
 		hud.set_food_inspection(float(miner.get("nutrition",1.0)) if sim.food_enabled else -1.0,
-			sim.food_enabled and sim.may_offer_food(_selected_miner), miner.state == "feeding")
+			sim.food_service_state(_selected_miner))
 	else:
 		_selected_miner = -1
 		hud.set_miner_drop_inspection(false,"")
 		hud.set_miner_inspection(-1,[],"")
 		hud.set_belt_inspection(0,false,false)
-		hud.set_food_inspection(-1.0,false,false)
+		hud.set_food_inspection(-1.0,"unavailable")
 	var show_shield: bool = sim.shield_enabled and _selected_miner >= 0
 	hud.set_miner_shield_inspection(show_shield,sim.worker_shield(_selected_miner) if show_shield else 0)
 	hud.set_miner_evacuation_inspection(show_shield and mode == "dig",show_shield and sim.can_evacuate_worker(_selected_miner))
@@ -2303,7 +2846,7 @@ func _collect_structure_inspection() -> void:
 		hud.set_refinery_auto_inspection(false,false,false,0,5)
 		return
 	var building: Dictionary = sim.structures[_selected_structure]
-	hud.set_structure_integrity(int(building.get("integrity", 100)), repairing)
+	hud.set_structure_integrity(int(building.get("integrity", 100)), repairing, _selected_structure in sim.pending_repairs())
 	var role := _transport_role(str(building.kind))
 	var action_allowed: bool = sim.allowed_modes.is_empty() or sim.allowed_modes.has("train_" + role)
 	hud.set_transport_training(role if action_allowed else "", action_allowed and not role.is_empty() and building.powered, transport_pending, drivers, sailors, pilots)
@@ -2448,6 +2991,7 @@ func _repair_selected() -> void:
 	hud.render(sim)
 
 func _reset() -> void:
+	crew_service.begin(current_id)
 	if current_id == "sandbox":
 		sim.load_mission({"rows": Array(SANDBOX.rows), "goal": SANDBOX.goal})
 		hud.configure(SANDBOX.title, "Доставьте 10 кристаллов.")
@@ -2459,7 +3003,7 @@ func _reset() -> void:
 		sim.load_mission(data)
 		sim.rehydrate_stored_reserve_power(current_id == Campaign.POWER_RESERVE_PRACTICE_ID)
 		sim.message = data.briefing
-		hud.configure(entry.title, entry.objective)
+		hud.configure(entry.title, entry.objective, data.get("field_intro", ""), data.briefing)
 	sim.fog_enabled = current_id != "sandbox" and Campaign.mission(current_id).get("fog", false)
 	sim.revealed.clear()
 	_present_mission(true)
@@ -2468,7 +3012,13 @@ func _matches_current_layout() -> bool:
 	var rows: Array = Campaign.mission(current_id).get("rows", [])
 	return not rows.is_empty() and rows.size() == sim.height and rows[0].length() == sim.width
 
-func _present_mission(fresh_opening := false) -> void:
+func _present_mission(fresh_opening := false, saved_score := -1.0) -> void:
+	_ambient.stop()
+	_ambient.stream_paused=false
+	_score_started=false
+	# Old expeditions have no audio clock. Keep their old approximate cue, bounded to one suite.
+	_music_resume_sec=0.0 if fresh_opening else (saved_score if saved_score>=0.0 else fposmod(maxf(0.,sim.elapsed_active_seconds()/BASE_GAME_PACE),MissionSave.SCORE_CYCLE_SEC))
+	_reset_power_arrival()
 	world.clear_crew_box()
 	world.crew_box_enabled = true
 	_cancel_follow_hold()
@@ -2507,8 +3057,11 @@ func _present_mission(fresh_opening := false) -> void:
 	hud.set_crew_vitals_control(sim.shield_enabled or sim.food_enabled,false)
 	_survey_seams.assign(Campaign.mission(current_id).get("survey_seams", []) if _matches_current_layout() else [])
 	radar.reset_view()
-	world.set_frozen_geology(current_id in ["m07", "m09", "m15", "m21"],current_id == "m07")
+	# Both oxygen expeditions occupy ice caverns in the Windows campaign.
+	# This selects art and surface contact foley, not monster rules or movement.
+	world.set_frozen_geology(current_id in ["m04", "m07", "m08", "m09", "m15", "m16", "m21"], current_id == "m07")
 	world.set_eroded_cap_transition(current_id == "m10")
+	world.field_tools_lesson = current_id=="t02" and sim.strict_tools and sim.required_tools.has("hammer")
 	world.set_volcanic_geology(current_id in ["m17", "m18", "m22", "m24"])
 	world.practice_opening_zoom = 1.20 if current_id == Campaign.LASER_PRACTICE_ID else 1.22 if current_id == Campaign.BELT_PRACTICE_ID else 1.18 if current_id == Campaign.POWER_PRACTICE_ID else 1.0
 	world.practice_opening_orbit = -0.62 if current_id == Campaign.LASER_PRACTICE_ID else -1.0 if current_id == Campaign.BELT_PRACTICE_ID else MineView.CAMERA_ORBIT
@@ -2522,8 +3075,24 @@ func _present_mission(fresh_opening := false) -> void:
 		world.practice_opening_orbit = 1.00
 	if current_id == "t01" and sim.move_goal_cell != Simulation.NONE:
 		# Keep the first lesson's worker, rally marker and seam on the near side of the rim.
-		world.practice_opening_zoom = 1.03
+		world.practice_opening_zoom = 1.20 if get_viewport().get_visible_rect().size.y<600 else 1.26
 		world.practice_opening_orbit = -1.60
+	world.keep_shore_work_scale = current_id=="m11" and _matches_current_layout() and sim.stored_crystal_goal
+	# Rock Hard starts inside a small working pocket. Frame the crew, not
+	# the dark surround; explicit wheel zooms still restore after Continue.
+	if current_id == "m13" and _matches_current_layout() and sim.reinforcements_enabled:
+		world.practice_opening_zoom = 1.57 if get_viewport().get_visible_rect().size.y < 600 else 1.72
+	# Water Works must keep the depot and west end of the dry crossing in
+	# view together. Ordinary reveal framing widens after the shore opens.
+	if current_id == "m12" and _matches_current_layout() and sim.stored_crystal_goal:
+		world.practice_opening_zoom = 1.36 if get_viewport().get_visible_rect().size.y < 600 else 1.50
+	# Lake of Fire starts with a large surveyed area; keep both crossings in
+	# view while spending less of the viewport on the empty surround.
+	if current_id == "m22" and _matches_current_layout() and sim.stored_crystal_goal:
+		world.practice_opening_zoom = 1.36 if get_viewport().get_visible_rect().size.y < 600 else 1.48
+		world.practice_opening_orbit = 1.0
+	world.frame_scale_for_drill_lesson = current_id == "t07" and sim.classic_drill_relay() and _matches_current_layout()
+	world.frame_scale_for_power_mission = current_id == "m02" and _matches_current_layout() and sim.classic_power
 	# Keep the surveyed gate, the reserve and the work cells beside the store clickable.
 	if current_id == "m02" and _matches_current_layout() and sim.classic_power:
 		world.practice_opening_zoom = 1.01
@@ -2540,7 +3109,20 @@ func _present_mission(fresh_opening := false) -> void:
 	if fresh_opening and current_id == "m14" and _matches_current_layout() and get_viewport().get_visible_rect().size.y < 640:
 		# The crew must stay outside the miner card even after a single selection.
 		world.practice_opening_pan = Vector3(-0.8, 0, 2.4)
+	if fresh_opening and current_id=="m16" and _matches_current_layout() and sim.food_enabled and sim.battery_mode:
+		# Frame the two known starting crews and both approaches to the divide,
+		# not the whole revealed outer rim. On Continue, saved wheel zoom wins.
+		var short_view := get_viewport().get_visible_rect().size.y < 600
+		world.practice_opening_zoom = 1.75 if short_view else 1.94
+		world.practice_opening_orbit = -0.48
+		world.practice_opening_pan = Vector3(-5.3,0,2.7) if short_view else Vector3(-3.8,0,0)
 	world.top_camera_elevation = MineView.CAMERA_ELEVATION
+	if current_id=="m03" and _matches_current_layout() and sim.stored_crystal_goal:
+		# Look across the first slide rather than through the foreground face.
+		# Preserve the recovered default on Continue; an explicit saved orbit wins.
+		world.practice_opening_zoom = 1.01
+		world.practice_opening_orbit = 0.45
+		world.top_camera_elevation = 1.42
 	if current_id == "t08" and sim.defense_alert_enabled:
 		# Look across the intended powered defense line, not through the foreground ridge.
 		world.practice_opening_zoom = 1.03
@@ -2552,7 +3134,7 @@ func _present_mission(fresh_opening := false) -> void:
 			world.practice_opening_pan = Vector3(0,0,2.1)
 	if current_id == "t02" and sim.strict_tools:
 		# Keep both the Tool Store and the low rubble visible in the compact training shaft.
-		world.practice_opening_zoom = 1.18
+		world.practice_opening_zoom = 1.28 if get_viewport().get_visible_rect().size.y<600 else 1.42
 		world.practice_opening_orbit = -2.30
 		world.top_camera_elevation = 2.30
 	if current_id == Campaign.SLUG_PRACTICE_ID:
@@ -2566,7 +3148,7 @@ func _present_mission(fresh_opening := false) -> void:
 		world.top_camera_elevation = 2.22
 	world.reset_framing()
 	_update_fog()
-	_last_finished = false
+	_last_finished = sim.finished and current_id=="m02" and not fresh_opening
 	paused = false
 	world.animation_paused = false
 	speed = 1.0
@@ -2579,7 +3161,7 @@ func _present_mission(fresh_opening := false) -> void:
 	light_rig.render(sim,world.terrain_revision())
 	construction.render(sim)
 	loose_resources.render(sim)
-	radar.render(sim, 0.1)
+	radar.render(sim, 0.0)
 	hud.render(sim)
 
 func _update_fog() -> void:
@@ -2664,13 +3246,13 @@ func _detect_chamber_discovery(breaches: Array[Vector2i], opened: Dictionary) ->
 	_last_discovered = discovered.duplicate()
 	var power_gallery := current_id == "m02" and _survey_seams.has(primary_breach)
 	if power_gallery:
-		sim.message = "Резервная галерея открыта. Соберите запас (G)."
+		sim.message = M02_RESERVE_MESSAGE
 	elif current_id == "m07" and _matches_current_layout() and _discovered_rescue_hover(discovered):
 		sim.message = M07_HOVER_CLUE
 	elif current_id == "m09" and discovered.has(sim.recover_cell):
-		sim.message = "Транспорт виден. Дойдите до него."
+		sim.message = "Транспорт обнаружен. Дождитесь шахтёра."
 	elif current_id == "m06" and discovered.has(sim.recover_cell):
-		sim.message = "Экскаватор виден. Дойдите до него."
+		sim.message = "Экскаватор найден. Забрать его может водитель." if sim.strict_driver else "Экскаватор виден. Дойдите до него."
 	elif current_id == "m10" and discovered.has(sim.hq_cell):
 		sim.message = "Склад виден. Дойдите до него."
 	else:
@@ -2714,7 +3296,9 @@ func _reveal_region(starts: Array[Vector2i], traversable: Array, opened: Diction
 
 func _load_progress() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) == OK:
+	var path:String=SAVE_PATH+".bak" if not FileAccess.file_exists(SAVE_PATH) and FileAccess.file_exists(SAVE_PATH+".bak") else SAVE_PATH
+	if cfg.load(path) == OK:
+		crew_service.load_profile(cfg.get_value("campaign","crew_service",{}))
 		var result: Variant = cfg.get_value("campaign", "completed", [])
 		if result is Array:
 			completed = result.filter(func(id): return id is String and Campaign.PLAYABLE.has(id))
@@ -2722,7 +3306,10 @@ func _load_progress() -> void:
 func _save_progress() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("campaign", "completed", completed)
-	cfg.save(SAVE_PATH)
+	var service:Dictionary=crew_service.profile()
+	if not service.is_empty():cfg.set_value("campaign","crew_service",service)
+	if cfg.save(SAVE_PATH+".tmp")!=OK or MissionSave._publish(SAVE_PATH+".tmp",SAVE_PATH)!=OK:
+		push_warning("Не удалось сохранить прогресс кампании.")
 
 func _on_ui_node_added(node:Node)->void:
 	if node is BaseButton and is_ancestor_of(node):_connect_ui_button(node)
@@ -2770,30 +3357,42 @@ func _sync_audio_mix() -> void:
 	if bus_index>=0:
 		AudioServer.set_bus_volume_db(bus_index,gain)
 		AudioServer.set_bus_mute(bus_index,_sound_muted)
+	var machines:=AudioServer.get_bus_index(MACHINE_BUS)
+	if machines>=0:
+		AudioServer.set_bus_volume_db(machines,linear_to_db(maxf(.001,float(settings.machine_volume)/100.0)))
+		AudioServer.set_bus_mute(machines,settings.machine_volume==0)
 	_ambient.volume_db = linear_to_db(maxf(0.001,float(music) / 100.0)) - 8.5
 	if _sound_muted:
 		_sound.stop()
 		_rumble.stop()
 		_stop_action_audio()
 		_ui_audio.stop()
-	if _music_muted:
-		_ambient.stop()
 	_sync_mine_ambience()
 	_sync_mine_foley(0.0)
 
+func _score_position() -> float:
+	if not _score_started or _ambient.stream_paused:return _music_resume_sec
+	return fposmod(maxf(0.0,_ambient.get_playback_position()),MissionSave.SCORE_CYCLE_SEC)
+
 func _sync_mine_ambience() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
+	if DisplayServer.get_name() == "headless":return
 	if _music_muted or current_id.is_empty() or not world.visible or sim.finished or sim.failed:
-		if _ambient.playing:
+		if _score_started:
+			_music_resume_sec=_score_position()
 			_ambient.stop()
+			_ambient.stream_paused=false
+			_score_started=false
 		return
-	if not _ambient.playing:
+	var hold:bool=paused or graphics_menu.visible or _evacuation_dialog.visible or _quit_dialog.visible
+	if not _score_started:
+		if hold:return
 		_ambient.stream=_sound_bank.get_stream("cave_music")
-		if _ambient.stream!=null:_ambient.play()
-	var should_pause: bool = paused or graphics_menu.visible or _evacuation_dialog.visible or _quit_dialog.visible
-	if _ambient.stream_paused != should_pause:
-		_ambient.stream_paused = should_pause
+		if _ambient.stream==null:return
+		_ambient.play(_music_resume_sec)
+		_score_started=true
+	elif hold!=_ambient.stream_paused:
+		if hold:_music_resume_sec=_score_position()
+		_ambient.stream_paused=hold
 
 func _sync_mine_foley(delta: float) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -2809,10 +3408,21 @@ func _sync_mine_foley(delta: float) -> void:
 	_cave_bed.volume_db = -3.0
 	if not _cave_bed.playing:
 		_play_mine_sound("cave_base_loop", _cave_bed)
+	_sync_active_work_foley(delta)
+	_sync_service_loops(delta)
+	_sync_creature_loops(delta)
+	_sync_environment_voices(delta)
+
+# Separate work planning from output-device availability for offline regression.
+func _sync_active_work_foley(delta: float) -> void:
 	var physical_contacts: Dictionary = {}
 	var audible_contacts: Dictionary = {}
 	var tools: Dictionary = {}
 	var engines: Dictionary = {}
+	# At 5 render frames/s a perfectly ordinary Scout drive covers >0.55
+	# cells per sample. Use actual physics ticks, not the renderer's wall clock.
+	var scout_window := maxi(0, sim.elapsed_ticks - _engine_sample_tick) * Simulation.STEP if _engine_sample_tick >= 0 else 0.0
+	_engine_sample_tick = sim.elapsed_ticks
 	var position_sum: Dictionary = {}
 	for i in sim.workers.size():
 		var worker: Dictionary = sim.workers[i]
@@ -2824,6 +3434,9 @@ func _sync_mine_foley(delta: float) -> void:
 		var distance := position.distance_to(old)
 		var moving := distance > .0008 and distance < .55
 		var kind:String=worker.get("vehicle","")
+		if not moving and distance >= .55 and kind == "hover_scout" and worker.state == "direct_move" and not worker.path.is_empty() and scout_window > 0.0:
+			var limit := Simulation.SCOUT_SPEED * scout_window * (5.0/3.0 if worker.get("engine_upgraded",false) else 1.0)
+			moving = distance <= limit + .0001
 		var drive_cue: String = ENGINE_CUES.get(kind,"")
 		var age := float(_engine_motion.get(i,1.0))
 		if _engine_kinds.get(i,"")!=kind:age=1.
@@ -2856,10 +3469,18 @@ func _sync_mine_foley(delta: float) -> void:
 			tool_cue="shovel_work_loop" if drive_cue.is_empty() else "dozer_scoop_loop"
 		if not tool_cue.is_empty():
 			var point:=Vector3(target.x,.42,target.y)
-			if visible and (not sim.fog_enabled or sim.revealed.has(target)) and world.cam.is_position_in_frustum(point):
-				var weight:=_world_audio_weight(point)
-				tools[tool_cue]=float(tools.get(tool_cue,0.0))+weight
-				position_sum[tool_cue]=Vector2(position_sum.get(tool_cue,Vector2.ZERO))+world.cam.unproject_position(point)*weight
+			var hand_local:bool=tool_cue=="shovel_work_loop" and world.view_mode=="eye" and world.camera_worker==i
+			if visible and (not sim.fog_enabled or sim.revealed.has(target)) and (hand_local or world.cam.is_position_in_frustum(point)):
+				var weight:=1.0 if hand_local else _world_audio_weight(point)
+				# The tool mixer turns sum of weights into sqrt(sum). Shape
+				# the hand recording with actual blade contact *before* grouping,
+				# so a lifting worker cannot move the sound away from another blade.
+				if tool_cue=="shovel_work_loop":
+					weight *= ShovelStroke.contact(float(worker.progress)) ** 2
+				if weight>.001:
+					var projected:Vector2=get_viewport().get_visible_rect().get_center() if hand_local else world.cam.unproject_position(point)
+					tools[tool_cue]=float(tools.get(tool_cue,0.0))+weight
+					position_sum[tool_cue]=Vector2(position_sum.get(tool_cue,Vector2.ZERO))+projected*weight
 			continue
 		if worker.state != "digging":
 			continue
@@ -2897,9 +3518,6 @@ func _sync_mine_foley(delta: float) -> void:
 		var level:=minf(.86,.74*sqrt(count))/maxf(1.0,sqrt(total_tools))
 		if count>.001:_place_loop(player,Vector2(position_sum[cue])/count,delta)
 		_set_work_loop(cue,player,level,delta,-3.0)
-	_sync_service_loops(delta)
-	_sync_creature_loops(delta)
-	_sync_environment_voices(delta)
 
 # Original PC configuration permitted simultaneous instances of a drill.
 # Use a small stable pool, not one centroid emitter per recording family.
@@ -3056,6 +3674,9 @@ func _sync_engine_loops(audible:Dictionary,delta:float)->void:
 		_machine_levels[cue]=actual
 
 func _emit_drill_releases(current: Dictionary) -> void:
+	var batch:Array[Dictionary]=[]
+	var sums:Dictionary={}
+	var loudest:Dictionary={}
 	for i in _drill_contacts:
 		var previous: Dictionary = _drill_contacts[i]
 		var active: Dictionary = current.get(i,{})
@@ -3065,9 +3686,19 @@ func _emit_drill_releases(current: Dictionary) -> void:
 		var target: Vector2i = previous.target
 		# Off-screen, unseen or muted work must never play a delayed tail.
 		var local_listener:bool=world.view_mode=="eye" and world.camera_worker==int(i)
-		if (sim.fog_enabled and not sim.revealed.has(target)) or (not local_listener and _world_audio_weight(Vector3(target.x,.42,target.y))<=.001):continue
+		if sim.fog_enabled and not sim.revealed.has(target):continue
+		var weight:=1.0 if local_listener else _world_audio_weight(Vector3(target.x,.25,target.y))
+		if weight<=.001:continue
 		var cue: String = str(previous.get("sample",previous.cue)).replace("_loop","_release")
-		_play_action_at(cue,target,_drill_release_voices,-7.0 if previous.cue=="drill_heavy_loop" else -8.0,local_listener)
+		batch.append({"cue":cue,"target":target,"local":local_listener,"offset":-7.0 if previous.cue=="drill_heavy_loop" else -8.0})
+		sums[cue]=float(sums.get(cue,0.0))+weight
+		loudest[cue]=maxf(float(loudest.get(cue,0.0)),weight)
+	# Identical tails triggered on the same mixer quantum are coherent.
+	# Keep their positions and simultaneous mechanical stops, but cap the
+	# total amplitude at the loudest individual stop. A single stop is unchanged.
+	for event in batch:
+		var trim:=linear_to_db(float(loudest[event.cue])/float(sums[event.cue]))
+		_play_action_at(event.cue,event.target,_drill_release_voices,float(event.offset)+trim,event.local)
 
 func _sync_service_loops(delta:float)->void:
 	var counts:Dictionary={}
@@ -3167,6 +3798,7 @@ func _stop_work_audio() -> void:
 	for player in _extra_machine_players.values(): player.stop()
 	_machine_levels.clear()
 	_engine_positions.clear()
+	_engine_sample_tick = -1
 	_engine_motion.clear()
 	_engine_kinds.clear()
 	_drill_level = 0.0

@@ -1,20 +1,20 @@
 extends RefCounted
 ## Original Foley, licensed field recordings, and the score "A Light Below".
 const RATE := 22050
-const DURATIONS := {"dig":.32,"drill":.72,"cave_in":1.86,"tool":.21,"mission_complete":1.44,
+const DURATIONS := {"dig":.32,"drill":.72,"cave_in":1.86,"lava_crust_break":.81,"tool":.21,"mission_complete":1.44,
 	"construction_ore":.245,"construction_stud":.226,"construction_crystal":.286,"construction_complete":.458,"reinforcement_arrive":.79,
 	"boot_ground":.16,"boot_road":.145,"boot_rubble":.20,"wall_release":.78}
 var _bank: Dictionary = {}
 
 func get_stream(key: String) -> AudioStream:
 	if key == "cave_music" or key == "cave_ambience":
-		return preload("res://game/audio/a_light_below.ogg")
+		return preload("res://game/audio/cavern_suite.ogg")
 	if key == "cave_base_loop":
 		return _machine_loop(key)
 	if key in ["drill_contact_loop","drill_hard_loop","drill_heavy_loop","drill_walker_loop","drill_crusher_loop","drill_walker_release","drill_crusher_release","drill_contact_release","drill_hard_release","drill_heavy_release","engine_light_loop","engine_heavy_loop","engine_walker_loop","engine_crusher_loop","engine_water_loop","engine_air_loop","walker_foot",
-		"dig","drill","wall_release","cave_in","pickup_ore","pickup_crystal","deposit_ore","deposit_crystal",
+		"dig","drill","wall_release","cave_in","pickup_ore","pickup_crystal","deposit_ore","deposit_crystal","store_crystal_seat","truck_load_ore","truck_load_crystal",
 		"base_power_loop","base_air_loop","base_refinery_loop","base_scan_loop","cavern_water_loop","cavern_lava_loop",
-		"construction_ore","construction_stud","construction_crystal","construction_complete","reinforcement_arrive",
+		"lava_crust_break","construction_ore","construction_stud","construction_barrier","construction_crystal","construction_complete","reinforcement_arrive","teleport_pad_materialize",
 		"workshop_hoist_loop","recharge_hum_loop","workshop_lock","fuel_insert","truck_dump","dock_load","dock_unload","recharge_ready","crystal_depleted","mining_pulse_station","mining_pulse_mobile",
 		"slug_slide_loop","bat_flight_loop","monster_roar","rock_monster_step","ice_monster_step","lava_monster_step",
 		"road_stamp","miner_toss","miner_landing","monster_crunch","slug_drain","slug_emerge","bat_scare","miner_bite","miner_chew","spider_slip","sonic_pulse","freeze_burst","fence_shock",
@@ -78,6 +78,13 @@ func _foley(key: String) -> AudioStreamWAV:
 					s += weight*(.26*_thud(t-d,42.+j*3.1,14.+j*2.)+.46*grit*_pulse(t,d,.014,30.))
 				var rain := _smooth(.13,.25,t)*(1.0-_smooth(.49,1.56,t))
 				s += grit*rain*(.16+.143*pow(maxf(0.,sin(TAU*(19.0*t+1.6*t*t))),4.0))
+			"lava_crust_break":
+				# An undercut crust hinges down, then a short unpitched gas release.
+				# No looping distress tone or synthesized equivalent of a UI alarm.
+				s = .45*_thud(t-.015,69.,18.)+.18*_thud(t-.119,48.,18.)
+				s += (.34*low_mids+.27*grit)*_pulse(t,.011,.007,31.)
+				var vent:=_smooth(.079,.172,t)*(1.-_smooth(.225,.766,t))
+				s += (grit*.39+low_mids*.22)*vent*(.70+.30*sin(16.*t+1.6*sin(8.*t)))
 			"tool":
 				s = .19*_thud(t,116.,43.) + .35*grit*_pulse(t,0.0,.004,77.)
 				s += .13*_chip(t,.003,1272.,55.) + .07*_chip(t,.052,1739.,59.)

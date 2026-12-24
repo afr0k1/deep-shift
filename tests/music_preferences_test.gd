@@ -14,6 +14,9 @@ func _test() -> void:
 	var prefs := Preferences.new()
 	assert(prefs.load_preferences() == OK)
 	assert(prefs.snapshot().music_volume == 75 and prefs.snapshot().sound_volume == 31)
+	assert(prefs.snapshot().machine_volume == 100, "legacy profiles keep the old machine balance")
+	prefs.set_preferences({"machine_volume":-12});assert(prefs.snapshot().machine_volume==0)
+	prefs.set_preferences({"machine_volume":125});assert(prefs.snapshot().machine_volume==100)
 	assert(prefs.snapshot().orbit_speed == 100, "old settings keep the unchanged default rotation speed")
 	prefs.set_preferences({"orbit_speed":0})
 	assert(prefs.snapshot().orbit_speed == Preferences.CAMERA_SPEED_MIN)
@@ -39,6 +42,7 @@ func _test() -> void:
 	menu._music_volume.grab_focus()
 	assert(menu._music_volume.has_focus())
 	assert(menu._sound_volume.value == 31 and menu._music_volume.value == 100)
+	menu._machine_volume.value = 37
 	menu._music_volume.value = 42
 	menu._orbit_speed.value = 45
 	menu._apply.pressed.emit()
@@ -46,7 +50,7 @@ func _test() -> void:
 	assert(values.payload.orbit_speed == 45)
 	prefs.set_preferences(values.payload)
 	assert(prefs.save_preferences() == OK)
-	assert(prefs.load_preferences() == OK and prefs.snapshot().music_volume == 42)
+	assert(prefs.load_preferences() == OK and prefs.snapshot().music_volume == 42 and prefs.snapshot().machine_volume == 37)
 	assert(prefs.snapshot().orbit_speed == 45)
 	menu.show_result(false)
 	await process_frame

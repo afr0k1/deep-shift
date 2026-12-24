@@ -69,12 +69,14 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m02": {
+		"share_builder_with_collection": true,
 		"objective": "Улучшите склад, проложите путь, постройте и улучшите телеплощадку. Затем подключите электростанцию.",
 		"collect_piles": true, "goal": 0, "ore": 30, "classic_building_return": true, "classic_power": true, "staged_build": true, "construction_barrier_delivery": true, "require_building": "power_station", "require_road": true,
 		"allowed_modes": ["dig", "road", "power_station", "teleport_pad", "upgrade", "collect"],
-		"fog": true, "survey_seams": [PATH_TO_POWER_GATE],
+		"fog": true, "survey_seams": [PATH_TO_POWER_GATE], "excavation_deposits":[PATH_TO_POWER_GATE],
 		"initial_piles": [{"cell": Vector2i(4,3), "ore": 8}, {"cell": PATH_TO_POWER_RESERVE, "ore": 12, "crystal": 2}],
-		"briefing": "Цель — запитать электростанцию, а не пробурить все стены. Начните со склада и одного энергопути. Нужны 2 кристалла и 32 руды на всю цепочку; первый запас руды лежит чуть северо-восточнее склада. Если запаса не хватит, вскройте отмеченную рыхлую стену на востоке: за ней резервная галерея.",
+		"field_intro": "Цель: запитать электростанцию.",
+		"briefing": "От склада проложите энергопуть к телеплощадке. Улучшите её и продлите путь к месту для станции. Соберите руду и 2 кристалла. Если не хватит запасов, ищите рыхлую стену на востоке.",
 		"rows": ["SSSSSSSSSSSSSSSSSSS", "S..OO.C.O....S...SS", "S............#....S",
 				"S.W........#.S....S", "S.BW....C..H.S...LS", "S.W.......#O.S...SS",
 				"S.......L....SSSSSS", "S....CO.L...CSSSSSS", "SSSSSSSSSSSSSSSSSSS"],
@@ -83,7 +85,7 @@ const PLAYABLE = {
 		"objective": "Накопите на складе 5 кристаллов.",
 		"goal": 5, "stored_crystal_goal": true, "allowed_modes": ["dig", "reinforce"], "landslide_cell": Vector2i(6,4),
 		"landslide_source": Vector2i(6,3), "excavation_rubble": true,
-		"collapse_sources": [{"source": Vector2i(6,3), "target": Vector2i(6,4), "delay": 3.6, "interval": 3.0, "bursts": 2}],
+		"collapse_sources": [{"source": Vector2i(6,3), "target": Vector2i(6,4), "delay": 3.6, "interval": 7.0, "bursts": 2}],
 		"briefing": "Коридор осыпается, а щебень замедляет носильщиков. Можно укрепить стену или расчистить завал, но для победы достаточно запаса в пять кристаллов.",
 		"rows": ["SSSSSSSSSSSSSSS", "S....SS...C...S", "S.W..SS.O.....S",
 				"S.B..S#.C...C.S", "S.W..........CS", "S....SS....O..S",
@@ -135,7 +137,7 @@ const PLAYABLE = {
 	"m07": preload("res://missions/search_n_rescue.gd").DATA,
 	"m08": {
 		"objective": "Вскройте три отсека и найдите троих шахтёров до исчерпания воздуха.",
-		"goal": 0, "rescue_goal": 3, "oxygen_seconds": 82.0, "fog": true, "ore": 5, "crystals": 2,
+		"goal": 0, "rescue_goal": 3, "staged_build": true, "oxygen_seconds": 82.0, "fog": true, "ore": 5, "crystals": 2,
 		"briefing": "Трое пропавших находятся в разных отсеках. Можно быстро вскрыть проходы либо потратить стартовый запас на электростанцию и жизнеобеспечение.",
 		"rows": ["SSSSSSSSSSSSSSSSSSSSSSSSS",
 				"S......S.......S...LLLL.S",
@@ -416,6 +418,7 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m21": {
+		"vehicle_parking": true, # Original land-based Scout parking is now available in the flight mission.
 		"objective": "Накопите на складе 40 кристаллов из ледяных галерей.",
 		"goal": 40, "stored_crystal_goal": true, "oxygen_seconds": 80.0, "oxygen_economy": true,
 		"fog": true, "ore": 13, "crystals": 6, "collect_piles": true, "monster_kind": "ice", "monster_delay": 17.0, "classic_ice_drop": true, "classic_ice_meal": true,
@@ -518,20 +521,21 @@ const PLAYABLE = {
 	"t01": {
 		"objective": "Отправьте шахтёра к точке сбора и доставьте 1 кристалл на склад.",
 		"collect_piles": true, "goal": 1, "fog": true, "move_goal_cell": Vector2i(6,2),
+		"field_intro": "ЛКМ: шахтёр → ПКМ: золотая метка.  F4: подробнее.",
 		"briefing": "Выберите шахтёра левой кнопкой, затем нажмите правой по золотой метке. После прибытия отметьте зелёную жилу для бурения. Если автосбор выключен, отметьте кристалл командой «Собрать».",
 		"rows": ["SSSSSSSSS", "S..WC...S", "S.B.....S", "S..O....S", "SSSSSSSSS"],
 	},
 	"t02": {
 		"objective": "Получите бур, лопату и молоток. Откройте проход и доставьте кристалл.",
 		"collect_piles": true, "goal": 1, "fog": true, "strict_tools": true, "starting_tools": [], "required_tools": ["drill", "shovel", "hammer"], "excavation_rubble": true,
-		"briefing": "У шахтёра нет инструментов. Выберите его и пошлите на склад за буром: инструмент появится только после прихода. Охристый грунт бурится за 4 секунды, рыхлая каменная стена за 8. Лопата расчищает завалы, молоток укрепляет стены. Твёрдой породе нужна техника, сплошная не бурится.",
+		"briefing": "У шахтёра нет инструментов. Выберите его и пошлите на склад за буром: инструмент появится только после прихода. Охристый грунт бурится за 4 секунды, рыхлая каменная стена за 8. Для победы возьмите ещё лопату и молоток и доставьте кристалл. Расчистка и укрепление необязательны. Твёрдой породе нужна техника, сплошная не бурится.",
 		"rows": ["SSSSSSSSSSS", "SW..S.....S", "S...#C.H.SS", "S.BDS.....S", "S...S..O..S", "SSSSSSSSSSS"],
 	},
 	"t03": {
 		"objective": "Подключите базу и улучшите электростанцию.",
 		"goal": 0, "classic_building_return": true, "collect_piles": true, "require_building": "upgraded_power_station", "require_road": true, "classic_power": true, "staged_build": true, "construction_barrier_delivery": true,
 		"allowed_modes": ["dig", "road", "power_station", "teleport_pad", "upgrade", "collect"],
-		"crystals": 2, "ore": 37, "briefing": "Улучшите склад, проложите энергопуть, постройте и улучшите телеплощадку. Только потом ставьте электростанцию. Когда она подаст питание, улучшите её.",
+		"staged_seams": [Vector2i(7,3)], "crystals": 2, "ore": 37, "briefing": "Улучшите склад, проложите энергопуть, постройте и улучшите телеплощадку. Только потом ставьте электростанцию. Когда она подаст питание, улучшите её.",
 		"rows": ["SSSSSSSSSSS", "S........CS", "S.W.......S", "S.B....O..S", "S..W......S", "SSSSSSSSSSS"],
 	},
 	"t04": {

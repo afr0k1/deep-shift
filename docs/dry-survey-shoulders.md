@@ -1,0 +1,7 @@
+# Connecting surveyed bedrock to the dark
+
+Retail Windows longplay (https://youtu.be/2jQ93-cdJeY): Drilling with Vehicles at 45:30/46:20, Driller Night at 57:40 and The Path to Power at 1:07:50. These scenes keep the unknown nearly black but show lit working faces shading towards a continuous ridge. The storyboard is a composition reference, not a basis for exact retail lighting values. A warm halo applied to unknown ground was rejected: it suggested visible ground behind the rock.
+
+Only permanent dry bedrock bordering a publicly masked cell uses the treatment. A directional upper-edge ramp attenuates the known material; the lip facing the camera keeps more light. Drillable walls, seams, floor and fog use their existing materials. Temporary material variants are shared by source and mask. Updates run with the survey boundary, not with pathfinding or per-frame tile iteration. No face, collision or navigation geometry is added.
+
+Window tests: t07_survey_crown_compare follows the vehicle lesson and checks pixel identity when every unsurveyed cell is successively replaced with seven terrain types. crown_workface_readability follows the first real M01 discovery and clicks ore, crystal and loose rock at opposite camera angles in medium and low quality. m01_m02_crown_views captures a real campaign opening/stock recovery using ordinary orders. Linux software-rendered OpenGL and Vulkan are not a native Windows comparison.

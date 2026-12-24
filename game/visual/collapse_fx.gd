@@ -2,6 +2,7 @@ extends RefCounted
 ## Original PC RockFall differentiated wall shapes, large/medium/small stones
 ## and animated dust. Here the fragments are authored, visual-only, and driven
 ## by the simulation clock rather than real-world time.
+const CAVERN := preload("res://game/visual/cavern_art.gd")
 const DUST := preload("res://game/visual/collapse_dust.gdshader")
 const STONE := preload("res://game/visual/rock_fragment.gdshader")
 const STRATA := preload("res://game/visual/cave_stone.png")
@@ -42,7 +43,11 @@ func burst(origin: Vector3, landing: Vector3, seed: int, mode := "slide", geolog
 	var bits := []
 	var height := maxf(.5, origin.y-landing.y)
 	var outward := Vector3(landing.x-origin.x,0,landing.z-origin.z).normalized()
-	var material := _stone_material(geology)
+	# Keep the ordinary rock biome's loose face, its flying slabs and its
+	# contact dust on the same weathered clay palette. Other tools and strata
+	# retain their own materials, including ice and volcanic fragments.
+	var surface := "loose_face" if geology=="wall" and mode=="wall" else geology
+	var material := _stone_material(surface)
 	var count := 34 if mode == "wall" else (23 if mode == "slide" else (7 if mode=="shovel" else (4 if mode=="hammer" else 10)))
 	for i in count:
 		var rock := MeshInstance3D.new()
@@ -82,6 +87,33 @@ func burst(origin: Vector3, landing: Vector3, seed: int, mode := "slide", geolog
 		var fall := clampf(sqrt(maxf(.04,start.y-end.y)*2./7.9),.22,.81)
 		var spin := Vector3(random.randf_range(-2.7,2.7),random.randf_range(-2.4,2.4),random.randf_range(-3.3,3.3))
 		bits.append({"node":rock,"start":start,"end":end,"delay":delay,"fall":fall,"spin":spin,"size":dims,"angle":heading,"hop":random.randf_range(.04,.16) if major else .17,"major":major})
+	# Windows footage shows a dark face spreading sideways with short, local
+	# pale bursts beneath it. These paths/timings are authored, not retail data.
+	if mode=="wall":
+		for i in 18:
+			var b:Dictionary=bits[i]
+			var course:=floori(i/6.)
+			var dir:=Vector3(b.start.x-landing.x,0,b.start.z-landing.z).normalized()
+			var tangent:=Vector3(-dir.z,0,dir.x)
+			b.course=course
+			b.travel_dir=dir
+			b.tip=float(course)*.17
+			b.end=Vector3(b.start.x,b.end.y,b.start.z)+dir*(.064+.146*course)+tangent*random.randf_range(-.057,.057)
+			b.hop=float(b.hop)*(.34+.23*course)
+		# Reuse eight existing chip meshes and eight existing plumes. Selected
+		# contacts on separated azimuths and height bands anchor both effects.
+		for i in 8:
+			var chip:Dictionary=bits[26+i]
+			var parent_index:int=[0,2,4,7,9,12,14,16][i]
+			var b:Dictionary=bits[parent_index]
+			var point:=Vector3(b.end.x,landing.y,b.end.z)
+			chip.impact_bit=parent_index
+			chip.contact=point
+			chip.start=point+Vector3.UP*float(chip.size.y)*.45
+			chip.end=Vector3(chip.start)+Vector3(b.travel_dir).rotated(Vector3.UP,random.randf_range(-.6,.6))*random.randf_range(.085,.20)
+			chip.delay=float(b.delay)+float(b.fall)
+			chip.fall=random.randf_range(.14,.25)
+			chip.hop=random.randf_range(.045,.115)
 	var plumes := []
 	var puff_count := 12 if mode == "wall" else (9 if mode == "slide" else (2 if mode=="shovel" else (1 if mode=="hammer" else 3)))
 	for i in puff_count:
@@ -89,7 +121,7 @@ func burst(origin: Vector3, landing: Vector3, seed: int, mode := "slide", geolog
 		puff.mesh = _dust_quad
 		var mat := ShaderMaterial.new()
 		mat.shader = DUST
-		mat.set_shader_parameter("tint",_dust_color(geology))
+		mat.set_shader_parameter("tint",_dust_color(surface).lightened(.27) if mode=="wall" else _dust_color(surface))
 		puff.material_override = mat
 		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		puff.hide()
@@ -98,6 +130,27 @@ func burst(origin: Vector3, landing: Vector3, seed: int, mode := "slide", geolog
 		var direction := Vector3(cos(angle),0,sin(angle))
 		var low := i < puff_count*2/3
 		plumes.append({"node":puff,"dir":direction,"delay":random.randf_range(.20,.55) if low else random.randf_range(.02,.25),"rise":random.randf_range(.09,.30) if low else random.randf_range(.45,.85),"height":0.07 if low else height*random.randf_range(.32,.68),"extent":random.randf_range(.58,.98) if mode not in ["seam","shovel","hammer","dozer"] else .42,"drift":random.randf_range(.27,.55),"spin":random.randf_range(-.4,.4)})
+		if mode=="wall":
+			var plume:Dictionary=plumes.back()
+			if i<8:
+				var chip:Dictionary=bits[26+i]
+				plume.impact_bit=chip.impact_bit
+				plume.contact=chip.contact
+				plume.delay=chip.delay
+				plume.height=.045
+				plume.rise=random.randf_range(.10,.21)
+				plume.extent=random.randf_range(.38,.60)
+				plume.drift=random.randf_range(.085,.18)
+			else:
+				# Small face dust starts on an actual breaking course, not
+				# all at the center of the empty tile.
+				var b:Dictionary=bits[6+(i-8)*3]
+				plume.contact=b.start
+				plume.delay=b.delay
+				plume.height=0.
+				plume.rise=.14
+				plume.extent=.43
+				plume.drift=.13
 	fx.set_meta("motion",{"origin":origin,"landing":landing,"bits":bits,"plumes":plumes,"mode":mode})
 	return fx
 
@@ -119,16 +172,28 @@ func pose(fx: Node3D, time_sec: float, eye: Vector3):
 		var drift := Vector3(bit.end)-Vector3(bit.start)
 		drift.y=0.
 		p+=drift*.11*(1.-exp(-after*4.))
+		var tip_rotation:=Vector3.ZERO
+		if bit.has("course"):
+			# The top rocks first tilt and swing clear of their support;
+			# flatter basal courses mostly settle where they stood.
+			var dir:Vector3=bit.travel_dir
+			var lever:=sin(t*PI)*float(bit.tip)
+			p+=dir*(.32*lever)
+			tip_rotation=Vector3(dir.z,0,-dir.x)*float(bit.tip)*smoothstep(0.,.60,t)
+		elif bit.has("impact_bit"):
+			p=Vector3(bit.start).lerp(bit.end,t)+Vector3.UP*(4.*t*(1.-t)*float(bit.hop))
 		rock.position=p
-		rock.rotation=Vector3(0,float(bit.angle),0)+Vector3(bit.spin)*(t*.81+(1.-exp(-after*4.))*.45)
+		rock.rotation=Vector3(0,float(bit.angle),0)+Vector3(bit.spin)*(t*.81+(1.-exp(-after*4.))*.45)+tip_rotation
 		rock.scale = Vector3(bit.size)*life
 	for plume in motion.plumes:
 		var puff: MeshInstance3D = plume.node
 		var age := time_sec-float(plume.delay)
 		var density := smoothstep(.0,.17,age)*(1.-smoothstep(.42,1.60,age))
+		if plume.has("contact"):
+			density=smoothstep(0.,.085,age)*(1.-smoothstep(.20,.75,age))
 		puff.visible = age>0. and density>.003
 		if not puff.visible: continue
-		puff.position=landing+Vector3(plume.dir)*(.08+age*float(plume.drift))+Vector3.UP*(float(plume.height)+pow(age,.7)*float(plume.rise))
+		puff.position=Vector3(plume.get("contact",landing))+Vector3(plume.dir)*((0. if plume.has("contact") else .08)+age*float(plume.drift))+Vector3.UP*(float(plume.height)+pow(age,.7)*float(plume.rise))
 		var view := eye-puff.global_position
 		if view.length_squared()>.0001:
 			puff.look_at(eye,Vector3.UP if absf(view.normalized().y)<.98 else Vector3.FORWARD)
@@ -139,6 +204,7 @@ func pose(fx: Node3D, time_sec: float, eye: Vector3):
 
 func _dust_color(geology: String) -> Color:
 	match geology:
+		"loose_face": return CAVERN.LOOSE_WALL_PAINT.lightened(.20) * Color(1.13,1.0,.86,1.)
 		"ice": return Color("8ca5af")
 		"lava": return Color("776356")
 		"dirt": return Color("9b795a")
@@ -148,6 +214,7 @@ func _stone_material(geology: String) -> Array:
 	if _materials.has(geology): return _materials[geology]
 	var base := Color("48515c")
 	match geology:
+		"loose_face": base=CAVERN.LOOSE_WALL_PAINT * Color(1.15,.97,.79,1.)
 		"ice": base=Color("7892a7")
 		"lava": base=Color("474148")
 		"dirt": base=Color("78533a")

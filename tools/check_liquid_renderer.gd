@@ -32,7 +32,9 @@ func _test() -> void:
 		m.shader = shaders[i]
 		m.set_shader_parameter("shore",Vector4.ZERO)
 		m.set_shader_parameter("flow_direction",Vector2.RIGHT)
-		if i == 1: m.set_shader_parameter("strata",preload("res://game/visual/cave_stone.png"))
+		if i == 1:
+			m.set_shader_parameter("strata",preload("res://game/visual/cave_stone.png"))
+			m.set_shader_parameter("raft_data",preload("res://game/visual/lava_rafts.png"))
 		m.set_shader_parameter("capture_time",0.31)
 		board.set_surface_override_material(0,m)
 		materials.append(m)

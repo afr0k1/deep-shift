@@ -1,23 +1,15 @@
 extends SceneTree
 const View := preload("res://game/mine_view.gd")
-class Sim:
-	var width := 9
-	var height := 9
-	var fog_enabled := false
-	var revealed := {}
-	var cells := {}
-	var roads := {}
-	var structures := {}
-	var workers := []
-	var queued := []
-	var construction_sites := {}
-	var base := Vector2i(1,1)
+const Sim := preload("res://game/mine_sim.gd")
 func _initialize():
 	call_deferred("_exercise")
 func _exercise():
 	var v := View.new()
 	root.add_child(v)
 	var s := Sim.new()
+	s.width = 9
+	s.height = 9
+	s.base = Vector2i(1,1)
 	for x in range(s.width):
 		for z in range(s.height):
 			s.cells[Vector2i(x,z)] = "floor"
@@ -28,7 +20,8 @@ func _exercise():
 	for c in [job,front,behind,side]:
 		s.cells[c] = "wall"
 	var foot := Vector2i(7,6)
-	s.workers.append({"cell":foot,"pos":Vector2(foot),"vehicle":"granite_grinder","state":"idle","cargo":"","target":Vector2i(-1,-1)})
+	s._add_worker(foot)
+	s.workers[0].vehicle = "granite_grinder"
 	v.render(s)
 	var view_eye := Vector3(4,6.2,12.0)
 	v.cam.position = view_eye

@@ -23,7 +23,7 @@ void fragment() {
 	float ripple = sin(world_xz.x*11.0+world_xz.y*6.7)*sin(world_xz.y*10.1-world_xz.x*5.1);
 	float delayed_tint = 1.0-smoothstep(-0.13,0.04,t);
 	float light_amount = clamp(front+afterglow*0.40,0.0,1.0);
-	vec3 torch = mix(vec3(0.66,0.49,0.26),vec3(1.0,0.82,0.45),fringe*0.62+front*0.31);
+	vec3 torch = mix(vec3(0.50,0.43,0.32),vec3(.76,.67,.49),fringe*0.62+front*0.31);
 	ALBEDO = mix(vec3(0.031,0.041,0.049),torch,light_amount);
-	ALPHA = clamp(light_amount*(0.24+fringe*0.39+0.03*ripple)+delayed_tint*0.17,0.0,0.67);
+	ALPHA = clamp(light_amount*(0.10+fringe*0.12+0.02*ripple)+delayed_tint*0.76,0.0,0.76);
 }

@@ -1,0 +1,17 @@
+# Separate purchase and Get Driver for Granite Grinder
+
+Original Windows PC manual p35 confirms Get Driver as separate assignment/training and vehicle return leaving crystals on the ground. Page 74 specifies 3 energy crystals, trained Driver, Tool Store I, Teleport Pad I, Power Station I, Support Station II and Super Teleport.
+- https://www.bestoldgames.net/download/games/lego-rock-raiders/lego-rock-raiders-win-manual.pdf#page=35
+- https://www.bestoldgames.net/download/games/lego-rock-raiders/lego-rock-raiders-win-manual.pdf#page=74
+
+The shared independent heavy purchase path now supports Granite Grinder with original 3-crystal price, full two-block Super Teleport deck and powered dependencies. Regular pad I suffices (unlike Loader Dozer's original II requirement). The real vacant model arrives at the same deck centroid and heading as the existing crewed arrival. One hull occupies the deck and blocks independent and compatibility quick orders. Get Driver uses the existing powered station/course. New receipts survive cold continues; original combined purchases, old non-classic 2-crystal receipts, pace, upgrades and movement remain unchanged. New special deck occupancy validates only an appropriately paid real heavy machine on a full Super Teleport. Return places the 3 paid crystals on the free ground road in front rather than inside the platform.
+ 
+Actual M24 Godot 4.8 headless screen/callback sequence, no stock injection:
+- Existing validated build/mining route with natural first collapse secured by reinforcing its real source. Genuine power/support/Pad I/roads and full Super Teleport, support II. Dark Support or dark Super order rejected without debit. Powered normal Pad I independent order 5→2 crystals, nine foot workers unchanged, ore unchanged, actual unoccupied Grinder model center (3.0,0.115806,9.5), heading of existing deck and arrival effect. Both repeat and old quick heavy order rejected while occupied; valid F5, malformed special occupancy marker removed rejected.
+- Cold Continue retains unoccupied deck with no arrival replay; support turned off, waiting driver no course, cancel/reissue, F5. Third invocation restores order; powered training physically completes and qualified driver boards in 3.8 test seconds without new payment. Normal right clicks move Grinder to (3,6),(5,5),(8,5); actual hard rock (10,6) ordered with ordinary left click. Only relevant machine takes it. Save at 15.023% progress; fourth cold Continue restores real cut and opens wall at 197.63 active mission seconds, preserving existing very slow hard-rock duration rather than modifying it.
+- Independent cold return branch creates 3-crystal pile on road (4,9), stock 2 unchanged; F5 and next Continue, actual physical delivery 2→5 in 1.733 test seconds.
+- Primary vehicle menu retains separate heavy independent action and old compatibility purchase in Quick submenu; hotkey 8 should route to its previous command.
+ 
+Regression after cloud reconnect: all 33/33 integration missions, 48/48 archived saves with M05 Continue 4→5, 36 size/density/page layouts including original hotkey 8, classic Grinder original combined delivery/real deck/3 EC return and genuine earlier 2 EC receipt, old actual M24 scanner/parking/return and stride test, old quick Loader, and previous independently paid Loader cold queue/clearing all pass.
+
+No audio generation or new graphical frame, no native Windows acceptance or build/push.

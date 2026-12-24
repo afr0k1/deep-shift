@@ -42,6 +42,9 @@ func _run() -> void:
 	await process_frame
 	assert(h._menu.visible and game.world.visible)
 	_click(h._menu.get_global_rect().get_center())
+	assert(game.pause_menu.visible)
+	await process_frame
+	_click(game.pause_menu._buttons[3].get_global_rect().get_center())
 	assert(game.menu.visible and not game.world.visible)
 	print("MINER_DOCK_HITBOX_FRONTEND_OK actual m20 selected-scout click on Миссии at 1280×720")
 	quit()

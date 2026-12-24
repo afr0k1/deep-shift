@@ -26,6 +26,9 @@ func _test() -> void:
 	game.hud.save_requested.emit()
 	game.hud.menu_requested.emit()
 	game.menu.mission_selected.emit("m08")
+	_scan_geology(game,true) # Ice as of v326. Use a real earth mission for the negative.
+	game.hud.menu_requested.emit()
+	game.menu.mission_selected.emit("m01")
 	_scan_geology(game,false)
 	game.hud.menu_requested.emit()
 	game.menu.continue_requested.emit()
@@ -51,8 +54,12 @@ func _test() -> void:
 		game._update_fog()
 		if game.sim.revealed.has(transport_cell): break
 	assert(game.sim.revealed.has(transport_cell) and not game.sim.finished)
-	_assert_goal(game,"Дойдите до транспорта.")
-	assert(game.sim.message == "Транспорт виден. Дойдите до него.")
+	_assert_goal(game,"Транспорт обнаружен. Дождитесь шахтёра.")
+	assert(game.sim.message == "Транспорт обнаружен. Дождитесь шахтёра.")
+	for i in 12:
+		game.sim.advance(.05)
+		if game.sim.workers.any(func(w):return w.state=="recovering"):break
+	_assert_goal(game,"Шахтёр идёт к транспорту.")
 	var discovery_air: float = game.sim.oxygen_remaining
 	game.world.render(game.sim)
 	var wreck: Node3D = game.world.abandoned
@@ -107,12 +114,15 @@ func _scan_geology(game, frozen: bool) -> void:
 		var material := tile.get_surface_override_material(0) as ShaderMaterial
 		assert((material != null and material.shader == FROST) == frozen)
 		if kind in ["ore","crystal"]:
-			for surface in range(1,tile.mesh.get_surface_count()):
+			var host:=tile.get_surface_override_material(1) as ShaderMaterial
+			if frozen:assert(host!=null and host.shader==FROST and host.get_shader_parameter("layer")==4)
+			else:assert(host==null)
+			for surface in range(2,tile.mesh.get_surface_count()):
 				assert(tile.get_surface_override_material(surface) == null)
 		elif frozen:
 			var face := tile.get_surface_override_material(1) as ShaderMaterial
 			assert(face.shader == FROST and material.get_shader_parameter("layer") == 0)
-			assert(face.get_shader_parameter("layer") == (2 if kind == "rubble" else 1))
+			assert(face.get_shader_parameter("layer") == (3 if kind == "wall" else (2 if kind == "rubble" else 1)))
 		checked += 1
 	assert(checked > 3)
 

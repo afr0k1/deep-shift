@@ -35,7 +35,10 @@ profiles={
  'heavy':(15.2,.56,29.3,.40,(.58,.65,.25,.25),.105,.34,2200),
 }
 for kind,(ns,nrate,ds,drate,weights,target,peak,top) in profiles.items():
- n=round(RATE*5.0);xf=round(RATE*.27);l=n+xf
+ if len(sys.argv)>3 and kind not in sys.argv[3:]:continue
+ # A standard opening loose wall lasts ~8 s: the hand tool must not replay
+ # its entire performance mid-wall. Take a longer passage, not a tiled loop.
+ n=round(RATE*(12.0 if kind=="contact" else 5.0));xf=round(RATE*.27);l=n+xf
  a=at(near,ns,nrate,l);b=at(deep,ds,drate,l)
  # Low-body, hard mechanical blow, short gritty edge, natural cave resonance.
  parts=[band(b,70,260),band(a,285,950),band(a,950,top),band(b,240,1000)]

@@ -1,5 +1,11 @@
 extends RefCounted
 
+# Paired crossings on this authored map; the interface can only identify a
+# surveyed northern alternative once its matching southern crossing is gone.
+const STORE := Vector2i(4, 9)
+const NORTH := [Vector2i(11, 5), Vector2i(22, 6)]
+const SOUTH := [Vector2i(11, 12), Vector2i(22, 13)]
+
 const DATA := {
 	"objective": "Накопите на складе 40 кристаллов до исчерпания воздуха. Лавовое озеро расширяется.",
 	"goal": 40, "stored_crystal_goal": true, "collect_piles": true, "oxygen_seconds": 165.0, "fog": true,

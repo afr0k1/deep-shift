@@ -3,6 +3,7 @@ extends RefCounted
 # Small transient work site built with the same chamfered shells and finishes
 # as the finished structures. Assembly counts are capped visually, not in sim.
 const Geometry = preload("res://game/visual/industrial_art.gd")
+const PAD_FIELD=preload("res://game/visual/pad_arrival_floor.gdshader")
 const CargoArt = preload("res://game/visual/pile_art.gd")
 const Y = Vector3.UP
 const Z = Vector3.BACK
@@ -61,8 +62,10 @@ func site(kind: String, delivered: int, total: int, ore: int = -1, studs: int = 
 		for side in [-1,1]:
 			var rail:=_barrier()
 			rail.name="BarrierLeft" if side<0 else "BarrierRight"
-			rail.position=Vector3(float(side)*.434,.097,0)
-			rail.rotation.y=PI if side>0 else 0.
+			# Perpendicular left/rear boundaries leave the +Z entry and its
+			# adjacent side open to the crew, as on the Path To Power site.
+			rail.position=Vector3(-.406,.097,0) if side<0 else Vector3(0,.097,-.406)
+			rail.rotation.y=0. if side<0 else -PI*.5
 			node.add_child(rail)
 	if done > 0:
 		var ore_count := mini(done,target if ore < 0 else maxi(0,ore))
@@ -82,29 +85,45 @@ func site(kind: String, delivered: int, total: int, ore: int = -1, studs: int = 
 # barrier's distinct posts and telescoping carry/place asset names.
 func carried_barrier()->Node3D:
 	if geom.mats.is_empty():geom._materials()
-	var part:=_barrier()
+	var part:=_barrier(false)
 	pose_barrier(part,0.)
 	part.scale=Vector3.ONE*.76
 	return part
 
-func _barrier()->Node3D:
+func _barrier(installed:=true)->Node3D:
 	var root:=Node3D.new()
 	for name in ["Beam","RedPost","YellowPost","RedSlider","YellowSlider"]:
 		var part:=MeshInstance3D.new()
 		part.name=name
-		part.mesh=_barrier_part(name)
+		part.mesh=_barrier_part(name,installed)
 		root.add_child(part)
 	pose_barrier(root,1.)
 	return root
 
-func _barrier_part(part:String)->ArrayMesh:
-	if _barrier_parts.has(part):return _barrier_parts[part]
+func _barrier_part(part:String,installed:bool)->ArrayMesh:
+	# A folded post has the same housing but a cold lens. The rest of
+	# the kit shares meshes between installed and carried configurations.
+	var key:=part+"_cold" if not installed and part.ends_with("Post") else part
+	if _barrier_parts.has(key):return _barrier_parts[key]
 	if geom.mats.size()==Geometry.PAINT.size():
 		var red:=StandardMaterial3D.new()
 		red.albedo_color=Color("ba432b")
 		red.roughness=.44
 		red.metallic=.18
 		geom.mats.append(red)
+		var amber:=StandardMaterial3D.new()
+		amber.resource_name="InstalledAmberLens"
+		amber.albedo_color=Color("f9bb51")
+		amber.roughness=.29
+		amber.emission_enabled=true
+		amber.emission=Color("ffb446")
+		amber.emission_energy_multiplier=.72
+		geom.mats.append(amber)
+		var cold:=StandardMaterial3D.new()
+		cold.resource_name="UnpoweredAmberLens"
+		cold.albedo_color=Color("835126")
+		cold.roughness=.34
+		geom.mats.append(cold)
 	geom.buckets.clear()
 	if part=="Beam":
 		geom._h(0,Vector3(0,.204,0),.066,.068,.236,.012)
@@ -112,9 +131,11 @@ func _barrier_part(part:String)->ArrayMesh:
 		for a in [-1.,0.,1.]:
 			geom._h(0,Vector3(-.047,.204,a*.054),.007,.039,.025,.002,Basis(Vector3.RIGHT,.46))
 		geom._h(1,Vector3(.038,.204,0),.018,.034,.197,.005)
+		geom._h(3,Vector3(0,.239,0),.052,.008,.226,.003)
 	elif part.ends_with("Slider"):
 		geom._h(1,Vector3(0,.207,0),.035,.037,.234,.006)
 		geom._h(3,Vector3(-.020,.21,0),.011,.025,.211,.003)
+		geom._h(3,Vector3(0,.228,0),.031,.007,.224,.002)
 		for a in [-1.,0.,1.]:
 			geom._h(0,Vector3(-.027,.211,a*.064),.004,.024,.024,.001,Basis(Vector3.RIGHT,.44))
 	else:
@@ -123,8 +144,13 @@ func _barrier_part(part:String)->ArrayMesh:
 		geom._h(1,Vector3(0,.052,0),.086,.027,.090,.010)
 		geom._h(color,Vector3(0,.154,0),.078,.185,.076,.008)
 		geom._h(0,Vector3(0,.125,0),.083,.036,.082,.007)
-		geom._h(3 if color==3 else 7,Vector3(0,.251,0),.079,.023,.079,.006)
+		geom._h(color,Vector3(0,.251,0),.079,.023,.079,.006)
 		geom._h(0,Vector3(0,.268,0),.084,.019,.082,.006)
+		# Small metal socket under a rounded, fluted amber cap. Geometry, not
+		# a billboard: the two ends of the rail still read from any camera.
+		geom._disc(1,Vector3(0,.283,0),.048,.018,Y,12)
+		geom._turn(11 if installed else 12,Vector3(0,.290,0),
+			[[0.,.037],[.008,.044],[.016,.043],[.022,.045],[.038,.040],[.050,.030],[.055,0.]],Y,12)
 		var pin:=.038
 		for side in [-1.,1.]:
 			geom._disc(4,Vector3(side*pin,.218,0),.014,.011,Vector3.RIGHT,8)
@@ -133,7 +159,7 @@ func _barrier_part(part:String)->ArrayMesh:
 		st.index()
 		st.commit(mesh)
 	geom.buckets.clear()
-	_barrier_parts[part]=mesh
+	_barrier_parts[key]=mesh
 	return mesh
 
 static func pose_barrier(root:Node3D,progress:float)->void:
@@ -201,6 +227,21 @@ func _stud_model() -> Node3D:
 	var p := MeshInstance3D.new()
 	p.mesh = _fallback_stud
 	return p
+
+func pad_arrival_floor()->MeshInstance3D:
+	if not _effects.has("pad_floor"):
+		var plane:=PlaneMesh.new()
+		plane.size=Vector2(1.34,1.34)
+		_effects["pad_floor"]=plane
+	var field:=MeshInstance3D.new()
+	field.name="PadArrivalFloor"
+	field.mesh=_effects["pad_floor"]
+	field.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var paint:=ShaderMaterial.new()
+	paint.shader=PAD_FIELD
+	paint.set_shader_parameter("phase",0.)
+	field.material_override=paint
+	return field
 
 func spark(completion: bool, portal := false) -> MeshInstance3D:
 	var key:Variant="portal" if portal else completion

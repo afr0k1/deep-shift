@@ -94,7 +94,7 @@ func _test() -> void:
 	var probes:Array[AudioEffectCapture]=[]
 	for j in slots.size():
 		var bus:=AudioServer.get_bus_count();AudioServer.add_bus()
-		AudioServer.set_bus_name(bus,"HeavyQA"+str(j));AudioServer.set_bus_send(bus,game.SFX_BUS)
+		AudioServer.set_bus_name(bus,"HeavyQA"+str(j));AudioServer.set_bus_send(bus,game.MACHINE_BUS)
 		var cap:=AudioEffectCapture.new();cap.buffer_length=30.
 		AudioServer.add_bus_effect(bus,cap);probes.append(cap)
 		slots[j].voice.bus=AudioServer.get_bus_name(bus)

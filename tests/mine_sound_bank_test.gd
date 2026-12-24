@@ -53,7 +53,7 @@ func _initialize() -> void:
 		assert(stream.data.decode_s16((stream.loop_end+1)*2)==stream.data.decode_s16(2))
 	var music := bank.get_stream("cave_music") as AudioStreamOggVorbis
 	assert(music != null and music.loop and music.loop_offset == 0.0)
-	assert(absf(music.get_length()-64.0) < .02)
+	assert(absf(music.get_length()-128.0) < .02)
 	assert(music == bank.get_stream("cave_ambience"))
 	print("cave_music ", music.get_length(), "s, seamless loop configured")
 	assert(bank.get_stream("missing")==null)

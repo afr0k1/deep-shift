@@ -6,6 +6,17 @@ const CUES := ["base_power_loop","base_air_loop","base_refinery_loop","base_scan
 const TARGET_GAIN := {"base_power_loop":.39,"base_air_loop":.34,"base_refinery_loop":.58,
 	"base_scan_loop":.30,"cavern_water_loop":.38,"cavern_lava_loop":.38}
 
+# Scalar snapshot comparisons detect in-place edits without hash collisions.
+# Copy only on a terrain/visibility change; moving the camera reprojects only
+# the already-discovered liquids, in original tile insertion order.
+var _map_id:=0
+var _terrain:Dictionary={}
+var _known:Dictionary={}
+var _fog:=false
+var _liquids:Dictionary={}
+var _spatial:Dictionary={}
+var _view:Array=[]
+
 func sample(sim, camera: Camera3D) -> Dictionary:
 	var groups: Dictionary = {}
 	if not is_instance_valid(camera) or not camera.is_inside_tree():
@@ -31,11 +42,23 @@ func sample(sim, camera: Camera3D) -> Dictionary:
 		_add(groups,cue,Vector3(cell.x,.42,cell.y),camera,center)
 	# Count neither the area nor the number of tiles as extra loudness.
 	# Nearby parts determine pan and intensity, but a large lake is still one bed.
-	for c in sim.cells:
-		var kind: String = sim.cells[c]
-		if kind not in ["water","lava"] or (sim.fog_enabled and not sim.revealed.has(c)): continue
-		var cue := "cavern_water_loop" if kind=="water" else "cavern_lava_loop"
-		_add(groups,cue,Vector3(c.x,.02,c.y),camera,center)
+	var changed:bool=sim.get_instance_id()!=_map_id or sim.fog_enabled!=_fog or sim.cells!=_terrain or (sim.fog_enabled and sim.revealed!=_known)
+	if changed:
+		_map_id=sim.get_instance_id()
+		_fog=sim.fog_enabled
+		_terrain=sim.cells.duplicate()
+		_known=sim.revealed.duplicate() if _fog else {}
+		_liquids.clear()
+		for c in sim.cells:
+			var kind:String=sim.cells[c]
+			if kind in ["water","lava"] and (not _fog or sim.revealed.has(c)):
+				_liquids[c]="cavern_water_loop" if kind=="water" else "cavern_lava_loop"
+	var view:=[camera.get_camera_transform(),camera.global_position,camera.get_camera_projection(),center]
+	if changed or view!=_view:
+		_view=view
+		_spatial.clear()
+		for c in _liquids:_add(_spatial,_liquids[c],Vector3(c.x,.02,c.y),camera,center)
+	for cue in _spatial:groups[cue]=_spatial[cue].duplicate()
 	for cue in groups:
 		var rec: Dictionary = groups[cue]
 		rec.position = rec.sum / rec.weight

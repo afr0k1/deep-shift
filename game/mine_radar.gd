@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Explored map and independently tracked objects. Main-view camera is not dragged by tracking.
 signal focus_requested(cell: Vector2i)
+signal discovery_pending_changed(pending: bool)
 
 const DESIGN_SIZE := Vector2(194,180)
 const DEFAULT_TOOLBAR_RIGHT := 63.0
@@ -24,6 +25,7 @@ var _clock := 0.0
 var _font := ThemeDB.fallback_font
 var _discovered: Dictionary = {}
 var _sweep := 0.0
+var _discovery_pending := false
 var _toolbar_right := DEFAULT_TOOLBAR_RIGHT
 var _ui_mode := "auto"
 
@@ -171,26 +173,48 @@ func render(active_sim, delta: float) -> void:
 	sim = active_sim
 	if (_worker_selected>=0 or _site_selected!=NONE) and not _target_position().is_finite():reset_view(false)
 	_refresh_map_layout()
-	_sweep = maxf(0.0, _sweep - delta)
+	if not visible:return
+	_set_discovery_pending(false)
+	_sweep = maxf(0.0, _sweep - maxf(delta,0.))
 	if _sweep == 0.0 and not _discovered.is_empty():
 		_discovered.clear()
-	if not visible:
-		return
+		panel.queue_redraw()
 	_clock += delta
 	if _clock > 0.08:
 		_clock = 0.0
 		panel.queue_redraw()
 
 func mark_discovery(cells: Array[Vector2i]) -> void:
-	clear_discovery()
+	if cells.is_empty():return
+	# Source is a single genuine breach, never a scan of all visible cells.
+	# Another breach replaces this contact instead of building a replay queue.
+	_discovered.clear()
 	for cell in cells:
-		_discovered[cell] = true
-	_sweep = 2.2
+		if _visible_cell(cell):_discovered[cell] = true
+	_sweep = 2.2 if not _discovered.is_empty() else 0.
+	_set_discovery_pending(_sweep>0. and not visible)
 	panel.queue_redraw()
 
+func _set_discovery_pending(value:bool)->void:
+	if _discovery_pending==value:return
+	_discovery_pending=value
+	discovery_pending_changed.emit(value)
+
 func clear_discovery() -> void:
+	_set_discovery_pending(false)
 	_discovered.clear()
 	_sweep = 0.0
+
+const CUT_SEAM_INK:=Color("#e7c792")
+const CUT_SEAM_FACE:=Color("#806383")
+
+func _cuttable_seam(cell:Vector2i)->bool:
+	return _visible_cell(cell) and sim.cells[cell] in ["wall","dirt"] and not sim.reinforced_walls.has(cell)
+
+func _seam_hatch(box:Rect2)->void:
+	var r:=minf(box.size.x,box.size.y)*.31
+	if r<.9:return
+	panel.draw_line(box.get_center()+Vector2(-r,r),box.get_center()+Vector2(r,-r),CUT_SEAM_INK,1.3,true)
 
 func _paint() -> void:
 	var shape := PackedVector2Array([Vector2(12,0),Vector2(181,0),Vector2(194,13),
@@ -220,6 +244,8 @@ func _paint() -> void:
 		"rubble":Color("#695a66"),"hard_rock":Color("#62516f"),"solid_rock":Color("#352a51"),
 		"lava":Color("#f25c37"),"water":Color("#3481aa"),"crystal":Color("#a5ff58"),"ore":Color("#ad743f")}
 	panel.draw_rect(layout.intersection(MAP_AREA),Color("#301b2b"))
+	var seam_visible:=false
+	var scanner_key:=false
 	var cracking: Variant = sim.get("erosion_cracks")
 	var drains: Variant = sim.get("slug_drains")
 	var slips: Variant = sim.get("collapse_sources")
@@ -238,6 +264,9 @@ func _paint() -> void:
 		if _discovered.has(p):
 			tint = tint.lerp(Color("#bbff9a"),clampf(_sweep / 2.2,0.0,1.0) * 0.76)
 		panel.draw_rect(cell, tint)
+		if _cuttable_seam(p):
+			_seam_hatch(cell)
+			seam_visible=true
 		if slips is Dictionary and slips.has(p) and slips[p].warning:
 			panel.draw_rect(cell, Color("#ff9354"), false, maxf(1.0, unit * 0.26))
 		if sim.structures.has(p):
@@ -282,11 +311,18 @@ func _paint() -> void:
 			var radius := clampf(unit * 0.28, 1.5, 3.2)
 			_draw_contact(point, radius, kind)
 		if not contacts.is_empty() and not _tracking:
+			scanner_key=true
 			panel.draw_rect(Rect2(15,163,164,12),Color("#152a26"))
 			for legend in [[21,"crystal","Крист."],[77,"ore","Руда"],[122,"recharge","Заряд"]]:
 				_draw_contact(Vector2(legend[0],169),2.3,legend[1])
 				panel.draw_string(_font,Vector2(legend[0]+7,173),legend[2],HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color("#caddcf"))
 
+	# Reuse unused bezel space; never cover selection/tracking or the scanner key.
+	if seam_visible and not scanner_key and not _tracking:
+		panel.draw_rect(Rect2(15,162,165,14),Color("#152a26"))
+		var chip:=Rect2(19,164,13,11)
+		panel.draw_rect(chip,CUT_SEAM_FACE);_seam_hatch(chip)
+		panel.draw_string(_font,Vector2(38,174),"Порода под бур",HORIZONTAL_ALIGNMENT_LEFT,136,15,Color("#eee9d9"))
 	for i in sim.workers.size():
 		var coord:=_worker_position(i)
 		if not coord.is_finite():continue
@@ -410,6 +446,7 @@ func _map_tooltip(point:Vector2)->String:
 	if sim.recharge_cells.has(cell):return "Зарядная жила"
 	if sim.roads.has(cell):return "Энергопуть"+(" · в сети" if sim.roads[cell] else " · без питания")
 	var title:String=str(TILE_NAMES.get(sim.cells[cell],""))
+	if _cuttable_seam(cell):return title+" · можно бурить (1)"
 	return title+(" · укреплена" if sim.reinforced_walls.has(cell) else "")
 
 func _active_ceiling_warning(hazards: Variant, tile: Vector2i) -> bool:

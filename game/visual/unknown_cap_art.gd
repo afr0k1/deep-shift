@@ -1,5 +1,5 @@
 extends RefCounted
-## A continuous, unknowable rock cap. Its only gameplay input is the set of exposed coordinates.
+## A continuous, unknowable rock cap. Uses only the surveyed outline and visible neighbouring water; never the concealed tile.
 ## Local 1-unit samples extend into an adaptive landscape to well past the camera far plane.
 
 const ADJACENT: Array[Vector2i] = [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
@@ -30,7 +30,24 @@ func _height(x: float,z: float) -> float:
 	# ease up into dark continuous stone only farther away from that edge.
 	return base + relief*smoothstep(.86,9.0,nearest)
 
-func make(size: Vector2i, revealed: Dictionary, surveyed_crown := false, dry_ports := PackedVector2Array()) -> ArrayMesh:
+# Only the already-public silhouette participates. The true tile is deliberately
+# not an argument: a concealed wall, ore seam or dry pocket must look identical.
+static func wet_islands(shown: Dictionary) -> Dictionary:
+	var sites := {}
+	for p: Vector2i in shown:
+		if shown[p] != "fog": continue
+		var liquid := 0
+		var surrounded := true
+		for side in ADJACENT:
+			var neighbour: String = shown.get(p + side, "fog")
+			if neighbour == "fog":
+				surrounded = false
+				break
+			if neighbour == "water": liquid += 1
+		if surrounded and liquid >= 3: sites[p] = true
+	return sites
+
+func make(size: Vector2i, revealed: Dictionary, surveyed_crown := false, dry_ports := PackedVector2Array(), shallows := {}) -> ArrayMesh:
 	if size != _size or _vertices.is_empty() or surveyed_crown != _surveyed_crown or _dry_ports != dry_ports:
 		_surveyed_crown = surveyed_crown
 		_dry_ports = dry_ports
@@ -42,13 +59,13 @@ func make(size: Vector2i, revealed: Dictionary, surveyed_crown := false, dry_por
 	for iz in range(_line_z.size()-1):
 		for ix in range(lx-1):
 			var cell := Vector2i(floori((_line_x[ix]+_line_x[ix+1])*0.5+0.5),floori((_line_z[iz]+_line_z[iz+1])*0.5+0.5))
-			if revealed.has(cell): continue
+			if revealed.has(cell) or shallows.has(cell): continue
 			var a := iz*lx+ix
 			indices.append_array(PackedInt32Array([a,a+1,a+lx,a+1,a+lx+1,a+lx]))
 	# Build only the faces actually cut by exposed terrain, not hidden chamber walls.
 	for cell in revealed:
 		for side in ADJACENT:
-			if revealed.has(cell+side): continue
+			if revealed.has(cell+side) or shallows.has(cell+side): continue
 			var unit := Vector2(side)
 			var tangent := Vector2(-unit.y,unit.x)
 			var center := Vector2(cell)+unit*0.5
@@ -73,14 +90,47 @@ func make(size: Vector2i, revealed: Dictionary, surveyed_crown := false, dry_por
 				norms.append_array(PackedVector3Array([facet,facet,facet]))
 				indices.append_array(PackedInt32Array([n,n+1,n+2]))
 
+	# A completely enclosed patch of unknown rock among surveyed water should
+	# not stand two miners tall. An opaque, low wet outcrop covers the *entire*
+	# cell; no simulation tile, model, picking or collision data is consulted.
+	var marks := PackedVector2Array()
+	if not shallows.is_empty():
+		marks.resize(verts.size())
+		const N := 8
+		for c: Vector2i in shallows:
+			var first := verts.size()
+			for z in N + 1:
+				for x in N + 1:
+					var v := Vector2(float(x) / N, float(z) / N)
+					var h := _shoal_height(Vector2(c),v)
+					var sx := _shoal_height(Vector2(c),v+Vector2(.01,0.))-_shoal_height(Vector2(c),v-Vector2(.01,0.))
+					var sz := _shoal_height(Vector2(c),v+Vector2(0.,.01))-_shoal_height(Vector2(c),v-Vector2(0.,.01))
+					verts.append(Vector3(c.x+v.x-.5,h,c.y+v.y-.5))
+					norms.append(Vector3(-sx,.02,-sz).normalized())
+					marks.append(Vector2(1.,clampf(h/.24,0.,1.)))
+					if x == N or z == N: continue
+					var k := first + z*(N+1) + x
+					indices.append_array(PackedInt32Array([k,k+1,k+N+1,k+1,k+N+2,k+N+1]))
 	var mesh := ArrayMesh.new()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
+	if not marks.is_empty(): arrays[Mesh.ARRAY_TEX_UV2] = marks
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_INDEX] = indices
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	return mesh
+
+static func _shoal_height(cell: Vector2, uv: Vector2) -> float:
+	var p := uv - Vector2(.51,.46)
+	var foot := smoothstep(.01,.17,minf(minf(uv.x,1.-uv.x),minf(uv.y,1.-uv.y)))
+	var angle := atan2(p.y,p.x)
+	var radius := Vector2(p.x*1.14,p.y*.86).length()
+	var edge := .33 + .047*sin(3.*angle+cell.x*.17) + .038*cos(5.*angle+cell.y*.13)
+	var crown := (1.-smoothstep(edge-.19,edge+.07,radius))
+	var weather := .035*sin((uv.x+cell.x)*17.+uv.y*3.)+.024*cos((uv.y+cell.y)*23.-uv.x*9.)
+	# Rim meets the neighbouring water height, not a hollow transparent tile.
+	return -.009 + foot*crown*(.21+weather)
 
 func _reset_grid(size: Vector2i) -> void:
 	_size = size

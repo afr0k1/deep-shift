@@ -146,8 +146,8 @@ def prop_assembly(root,C,s):
     cylinder(root,'Stainless independent rotor axle',(x,.246,.664),.032,.039,C['steel'],22)
     rotor=pivot('RotorLeft' if s<0 else 'RotorRight',root,(x,.246,.681))
     phase=.36 if s<0 else -.28
-    outline=[(.052,-.030),(.272,-.043),(.469,-.059),(.532,-.036),
-             (.519,-.011),(.354,.014),(.069,.026)]
+    outline=[(.052,-.033),(.275,-.060),(.464,-.087),(.547,-.071),
+             (.552,.005),(.379,.044),(.069,.031)]
     for i in range(3):
         angle=i*math.tau/3+phase
         v=[]
@@ -157,6 +157,10 @@ def prop_assembly(root,C,s):
         m=len(outline)
         f=[tuple(range(m-1,-1,-1)),tuple(range(m,m*2))]+[(i,(i+1)%m,(i+1)%m+m,i+m) for i in range(m)]
         poly(rotor,'Molded copper composite rescue rotor leaf',v,f,C['brown'],.009)
+        # A pale wear shoe at the physical tip catches the snow light. No emission.
+        shoe=[(.455,-.079),(.538,-.065),(.542,.002),(.455,.021)]
+        cap=[(a*math.cos(angle)-b*math.sin(angle),a*math.sin(angle)+b*math.cos(angle),.015-b*.30) for a,b in shoe]
+        poly(rotor,'Replaceable pale rotor tip',cap,[(0,1,2,3)],C['alum'],0,fix=False)
     cylinder(rotor,'Three way rotor root collar',(0,0,-.006),.067,.048,C['brown'],24,b=.008)
     cylinder(rotor,'Ochre rotor retainer',(0,0,.025),.029,.029,C['ochre'],20,b=.006)
     for off in [-.084,.079]:
@@ -175,6 +179,8 @@ def transport(C):
     })
     rig=pivot('TunnelTransport')
     root=pivot('RescueAirframe',rig)
+    # Heavier lift frame, stretched fore/aft rather than vertically inflating the cabin.
+    root.scale=(1.11,1.20,1.045)
     flight_body(root,C)
     cockpit(root,C)
     for s in (-1,1): prop_assembly(root,C,s)

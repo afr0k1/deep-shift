@@ -2,7 +2,7 @@ extends RefCounted
 ## Original small mining cutter, inspired by the 1999 PC six-wheel layout.
 ## Geometry is game art only. Vehicle local forward is +Z.
 const Geometry = preload("res://game/visual/industrial_art.gd")
-const Miner = preload("res://game/assets/crew_miner.glb")
+const Miner = preload("res://game/visual/crew_renderer_model.gd")
 const X = Vector3.RIGHT
 const Y = Vector3.UP
 const Z = Vector3.BACK

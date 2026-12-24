@@ -2,6 +2,7 @@ extends RefCounted
 ## Teleport Pad construction: the identical Blender geometry grouped by logical
 ## modules. No physics, stock or power changes. Positions are in model units.
 const Scene = preload("res://game/assets/buildings/teleport_pad_assembly.glb")
+const ARRIVAL_FIELD := preload("res://game/visual/pad_arrival_field.gdshader")
 const PowerScene=preload("res://game/assets/buildings/power_station_assembly.glb")
 const SupportScene=preload("res://game/assets/buildings/support_station_assembly.glb")
 const SuperScene=preload("res://game/assets/buildings/super_teleport_assembly.glb")
@@ -48,7 +49,7 @@ const SEQUENCE := {
 	"Emitter2":[.68,.34,.86],
 }
 
-static func spawn(model: Node3D, parent: Node3D, foundation: Material, powered: bool, kind:="teleport_pad") -> Node3D:
+static func spawn(model: Node3D, parent: Node3D, foundation: Material, powered: bool, kind:="teleport_pad", arrival_field:=false) -> Node3D:
 	var kit:PackedScene={ "power_station":PowerScene,"support_station":SupportScene, "super_teleport":SuperScene }.get(kind,Scene)
 	var assembly:Node3D=kit.instantiate()
 	assembly.name={"power_station":"PowerAssembly","support_station":"SupportAssembly","super_teleport":"SuperAssembly"}.get(kind,"PadAssembly")
@@ -74,6 +75,20 @@ static func spawn(model: Node3D, parent: Node3D, foundation: Material, powered: 
 	for name in _sequence(assembly):
 		var module:Node3D=assembly.find_child(name,true,false)
 		module.set_meta("assembly_rest",module.position)
+		if kind=="teleport_pad" or arrival_field:
+			# One overlay per module per arrival, never per frame. Each pass
+			# uses the real module vertices and the ordinary scene depth.
+			var field:=ShaderMaterial.new()
+			field.shader=ARRIVAL_FIELD
+			field.set_shader_parameter("field_strength",0.)
+			module.set_meta("arrival_overlay",field)
+			# The dummy display has no material RIDs. Keep timing available to
+			# headless simulation without asking it for a second draw pass.
+			if DisplayServer.get_name()!="headless":
+				if module is MeshInstance3D:
+					(module as MeshInstance3D).material_overlay=field
+				for member in module.find_children("*","MeshInstance3D",true,false):
+					(member as MeshInstance3D).material_overlay=field
 	pose(assembly,0.)
 	model.hide()
 	return assembly
@@ -100,6 +115,15 @@ static func pose(assembly:Node3D, elapsed:float)->void:
 		var phase:=clampf((elapsed-float(sequence[0]))/float(sequence[1]),0.,1.)
 		var rest:Vector3=module.get_meta("assembly_rest")
 		module.visible=elapsed>=float(sequence[0])
+		if module.has_meta("arrival_overlay"):
+			var field:ShaderMaterial=module.get_meta("arrival_overlay")
+			# One broad onset, then each settled part quietly returns to its
+			# paint as the later modules arrive. All clocks are mission time.
+			var overall:=1.-smoothstep(.20,DURATION,elapsed)
+			var strength:float=(.40*overall+.60*(1.-smoothstep(.19,1.,phase))) if module.visible else 0.
+			field.set_shader_parameter("field_strength",strength)
 		# Accelerating drop that stops exactly at the authored rest height.
 		var descent:=float(sequence[2])*(1.-phase*phase)
+		# The standard pad materialises just above its footprint, not a storey overhead.
+		if assembly.get_meta("assembly_kind","")=="teleport_pad":descent*=.28
 		module.position=rest+Vector3.UP*descent

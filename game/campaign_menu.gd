@@ -22,7 +22,14 @@ var _stage := Control.new()
 var _art := Control.new()
 var _content := Control.new()
 var _brief: Control
-var _time := 0.0
+var _brief_body: Label
+var _brief_indicator: Label
+var _brief_previous: Button
+var _brief_next: Button
+var _brief_page := 0
+var _brief_pages := 1
+var _brief_per_page := 0
+const SHIFT_COVER = preload("res://game/visual/shift_cover.webp")
 var _rows: Array[Button] = []
 var _continue_available := false
 var _continue_caption := ""
@@ -64,12 +71,15 @@ func _fit() -> void:
 	_stage.position = (_surface.size - SIZE * ratio) / 2
 	_surface.queue_redraw()
 
-func show_campaign(missions: Array, completed: Array, checkpoints: Array = []) -> void:
+func show_campaign(missions: Array, completed: Array, checkpoints: Array = [], report_page: String = "") -> void:
 	_catalog = missions
 	_done = completed
 	_checkpoints = checkpoints.duplicate()
 	show()
-	_home()
+	if report_page in ["mission", "training"]:
+		_list(report_page, true)
+	else:
+		_home()
 
 func set_advanced_practice_resume(available: bool, laser_available := false, belt_available := false, crusher_available := false, power_available := false, reserve_available := false, relay_available := false, slug_available := false) -> void:
 	_advanced_practice_resume = available
@@ -90,16 +100,17 @@ func _sync_continue() -> void:
 	if _page != "home" or not is_instance_valid(_continue_button):
 		return
 	_continue_button.disabled = not _continue_available
+	_continue_button.text = "Продолжить ручное сохранение" if _continue_available else "Продолжить"
 	_continue_button.tooltip_text = _continue_caption if _continue_available else "Нет сохранённой вылазки."
+	_checkpoint_label.tooltip_text = _continue_caption
 	_checkpoint_label.text = _continue_caption if _continue_available and not _continue_caption.is_empty() else (
 		"Сохранённая вылазка" if _continue_available else "Нет сохранённой вылазки")
 
-func _process(delta: float) -> void:
-	if visible:
-		_time += delta
-		_art.queue_redraw()
-
 func _unhandled_key_input(event: InputEvent) -> void:
+	if visible and _page in ["mission","training","map"] and _brief_pages>1 and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		_set_brief_page(_brief_page + (1 if event.keycode==KEY_PAGEDOWN else -1))
+		get_viewport().set_input_as_handled()
+		return
 	if visible and event.is_action_pressed("ui_cancel") and _page != "home":
 		_home()
 		get_viewport().set_input_as_handled()
@@ -110,7 +121,9 @@ func _clear(parent: Control) -> void:
 		child.queue_free()
 
 func _screen(page: String) -> void:
+	_brief_pages = 1
 	_page = page
+	_art.queue_redraw()
 	_rows.clear()
 	_clear(_content)
 	_label(_content, "DS-01   /   ПОДЗЕМНЫЕ ЭКСПЕДИЦИИ", Rect2(52, 26, 520, 32), 15, GOLD)
@@ -180,13 +193,13 @@ func _launch(m: Dictionary) -> void:
 func _home() -> void:
 	_screen("home")
 	var next := {}
-	var count := 0
-	var finished := 0
+	var total := {"mission":0, "training":0}
+	var finished := {"mission":0, "training":0}
 	for m in _catalog:
-		if m.ready:
-			count += 1
+		if m.ready and total.has(m.kind):
+			total[m.kind] += 1
 			if m.id in _done:
-				finished += 1
+				finished[m.kind] += 1
 		if _eligible(m) and not m.id in _done:
 			if next.is_empty() or (next.kind == "training" and m.kind == "mission"):
 				next = m
@@ -195,7 +208,7 @@ func _home() -> void:
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading.add_theme_color_override("font_shadow_color", Color("#291507"))
 	heading.add_theme_constant_override("shadow_offset_y", 2)
-	_label(_content, "Завершено вылазок: %d / %d" % [finished, count], Rect2(57, 178, 410, 34), 18, DIM)
+	_label(_content, "Вылазки: %d/%d   ·   Обучение: %d/%d" % [finished.mission, total.mission, finished.training, total.training], Rect2(57, 178, 410, 34), 18, DIM)
 	_continue_button = _button(_content, "Продолжить", Rect2(56, 233, 410, 62), func():
 		if _continue_available:
 			continue_requested.emit(), true)
@@ -204,8 +217,12 @@ func _home() -> void:
 	var mission_caption := "Выбор миссии"
 	var launch := _list.bind("mission")
 	if not next.is_empty():
-		mission_caption = "Начать экспедицию" if _done.is_empty() else "Следующая вылазка"
-		launch = _launch.bind(next)
+		if next.kind == "training":
+			mission_caption = "К следующему уроку" if finished.training else "К первому уроку"
+		else:
+			mission_caption = "К следующей вылазке" if finished.mission else "К первой вылазке"
+		# First-time players see the same briefing and checkpoint choices as in the list.
+		launch = _list.bind(str(next.kind), true)
 		_label(_content, str(next.title), Rect2(58, 384, 407, 28), 16, GOLD)
 	var start := _button(_content, mission_caption, Rect2(56, 339, 410, 45), launch, not _continue_available)
 	_button(_content, "Кампания", Rect2(56, 432, 410, 46), _list.bind("mission"))
@@ -213,13 +230,12 @@ func _home() -> void:
 	_button(_content, "Справочник", Rect2(56, 542, 198, 46), _guide)
 	_button(_content, "Графика и звук", Rect2(268, 542, 198, 46), func(): settings_requested.emit())
 	_button(_content, "Выйти из игры", Rect2(56, 597, 410, 42), func(): quit_requested.emit())
-	_label(_content, "СТАНЦИЯ 01   /   КОНТРОЛЬ ДОСТУПА", Rect2(58, 646, 410, 24), 14, DIM)
 	if _continue_available:
 		_continue_button.grab_focus()
 	else:
 		start.grab_focus()
 
-func _list(kind: String) -> void:
+func _list(kind: String, prefer_unfinished: bool = false) -> void:
 	_screen(kind)
 	var active := _campaign_tabs(kind)
 	var scroll := ScrollContainer.new()
@@ -244,7 +260,7 @@ func _list(kind: String) -> void:
 		line.add_theme_font_size_override("font_size", 17)
 		line.focus_entered.connect(_detail.bind(m, _rows.size()))
 		_rows.append(line)
-		if first.is_empty() or (_eligible(m) and not _eligible(first)):
+		if first.is_empty() or (_eligible(m) and (not _eligible(first) or (prefer_unfinished and first.id in _done and not m.id in _done))):
 			first = m
 	if not first.is_empty():
 		_rows[_catalog.filter(func(m): return m.kind == kind).find(first)].grab_focus()
@@ -334,7 +350,7 @@ func _detail(m: Dictionary, index: int) -> void:
 	panel.add_theme_stylebox_override("panel", _style(Color("#241d19f9"), Color("#846846")))
 	_place(_brief, panel, Rect2(Vector2.ZERO, _brief.size))
 	_label(panel, "ЯРУС %02d   /   %s" % [m.tier, "ПРОЙДЕНО" if m.id in _done else "ИНСТРУКТАЖ"], Rect2(24, 24, 405, 30), 15, GOLD)
-	_label(panel, str(m.title), Rect2(24, 63, 405, 103), 28, WHITE)
+	var title := _label(panel, str(m.title), Rect2(24, 55, 405, 103), 28, WHITE)
 	var briefing := str(m.get("briefing", ""))
 	if not m.unlocked and not m.get("unlock_titles", []).is_empty():
 		var unlocks: Array = m.unlock_titles
@@ -342,13 +358,13 @@ func _detail(m: Dictionary, index: int) -> void:
 		briefing = ("Чтобы открыть, пройдите: " if unlocks.size() == 1 else "Достаточно пройти одну из миссий: ") + names
 	var has_practice: bool = m.id in ["t02","t03","t06","t07","t08"]
 	if m.id == "t02":
-		briefing = "Возьмите на складе бур, лопату и молоток. Откройте проход, расчистите завал, укрепите стену и доставьте кристалл. Твёрдой породе нужна техника."
+		briefing = "Возьмите бур, лопату и молоток. Пробурите отмеченную стену и доставьте кристалл. Расчистка завала и укрепление стены необязательны."
 	elif m.id == "t06":
 		briefing = "Стройте по очереди: энергопуть, электростанцию и жизнеобеспечение. Шахтёры доставят материалы. Питание появится после постройки. Запаса хватит на всю цепочку."
 	elif m.id == "t07":
 		briefing = "Запитайте телеплощадку и закажите Granite Grinder (8). В южном штреке можно сравнить ручной бур и учебный Small Digger."
-	_label(panel, str(m.objective), Rect2(24, 129 if has_practice else 165, 405, 72 if has_practice else 93), 19, WHITE)
-	_label(panel, briefing, Rect2(24, 205 if has_practice else 264, 405, 95 if has_practice else 116), 15 if has_practice else 17, DIM)
+	var goal_label := _label(panel, str(m.objective), Rect2(24, 120, 405, 100), 19, WHITE)
+	_brief_body = _label(panel, briefing, Rect2(24, 220, 405, 100), 15 if has_practice else 17, DIM)
 	if m.id == "t02":
 		_practice_row(panel, BELT_PRACTICE_ID, "Практика: пояс инструментов", "Продолжить практику", "Заново", _belt_practice_resume, 337)
 	elif m.id == "t03":
@@ -383,6 +399,56 @@ func _detail(m: Dictionary, index: int) -> void:
 			go.focus_neighbor_left = go.get_path_to(resume)
 		primary = resume
 	_rows[index].focus_neighbor_right = _rows[index].get_path_to(primary)
+
+	# File actions and practice launches stay in place. The body uses the space
+	# actually needed by the title/goal and paginates only if it still overflows.
+	var limit := 331 if m.id in ["t02","t08"] else (300 if has_practice else 384)
+	_layout_brief(panel,title,goal_label,limit)
+
+func _required_text_height(label:Label) -> float:
+	var n:=maxi(1,label.get_line_count())
+	return float(n*label.get_line_height()+(n-1)*label.get_theme_constant("line_spacing")+2)
+
+func _layout_brief(panel:Control,title:Label,goal:Label,limit:float) -> void:
+	if title.get_line_count()>1:
+		title.add_theme_font_size_override("font_size",24)
+	title.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+	goal.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+	_brief_body.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+	title.size.y=_required_text_height(title)
+	goal.position.y=title.position.y+title.size.y+7
+	goal.size.y=_required_text_height(goal)
+	_brief_body.position.y=goal.position.y+goal.size.y+7
+	var available:=limit-_brief_body.position.y
+	var line_height:=_brief_body.get_line_height()
+	var gap:=_brief_body.get_theme_constant("line_spacing")
+	var total:=_brief_body.get_line_count()
+	_brief_page=0
+	_brief_pages=1
+	_brief_body.size.y=available
+	if _required_text_height(_brief_body)<=available:
+		_brief_per_page=total
+		return
+	var nav_height:=29
+	_brief_per_page=maxi(1,floori((available-nav_height-2+gap)/float(line_height+gap)))
+	_brief_pages=ceili(float(total)/_brief_per_page)
+	_brief_body.size.y=available-nav_height
+	_brief_body.max_lines_visible=_brief_per_page
+	_brief_previous=_button(panel,"◀",Rect2(24,limit-27,73,25),func():_set_brief_page(_brief_page-1))
+	_brief_next=_button(panel,"▶",Rect2(356,limit-27,73,25),func():_set_brief_page(_brief_page+1))
+	_brief_previous.tooltip_text="Предыдущая страница инструктажа (Page Up)"
+	_brief_next.tooltip_text="Следующая страница инструктажа (Page Down)"
+	_brief_indicator=_label(panel,"",Rect2(102,limit-27,249,25),15,DIM)
+	_brief_indicator.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	_set_brief_page(0)
+
+func _set_brief_page(i:int) -> void:
+	if _brief_pages<=1 or not is_instance_valid(_brief_body):return
+	_brief_page=clampi(i,0,_brief_pages-1)
+	_brief_body.lines_skipped=_brief_page*_brief_per_page
+	_brief_indicator.text="Инструктаж   %d / %d" % [_brief_page+1,_brief_pages]
+	_brief_previous.disabled=_brief_page==0
+	_brief_next.disabled=_brief_page+1==_brief_pages
 
 func _guide() -> void:
 	_screen("guide")
@@ -441,43 +507,7 @@ func _hazard_strip(pos: Vector2, width: int, height: int) -> void:
 		_poly([p + Vector2(11, 0), p + Vector2(24, 0), p + Vector2(13, height), p + Vector2(0, height)], Color("#b67c39"))
 
 func _paint_mine() -> void:
-	var glow := Vector2(784, 343)
-	for i in range(21, 0, -1):
-		_art.draw_circle(glow, float(i) * 10, Color(0.61, 0.30, 0.10, 0.032))
-	# Broken rock faces frame a hand-built aperture.
-	_poly([Vector2(526, 93), Vector2(1045, 93), Vector2(1045, 206), Vector2(1002, 174), Vector2(931, 183), Vector2(871, 148), Vector2(756, 157), Vector2(684, 184), Vector2(604, 163), Vector2(526, 225)], Color("#443022"))
-	_poly([Vector2(526, 93), Vector2(725, 93), Vector2(620, 220), Vector2(606, 339), Vector2(648, 458), Vector2(526, 570)], Color("#382720"))
-	_poly([Vector2(1045, 93), Vector2(955, 121), Vector2(971, 256), Vector2(929, 424), Vector2(1045, 552)], Color("#4b3426"))
-	_poly([Vector2(527, 522), Vector2(667, 476), Vector2(764, 458), Vector2(872, 466), Vector2(1044, 519), Vector2(1044, 625), Vector2(527, 625)], Color("#4b3324"))
-	_poly([Vector2(528, 550), Vector2(725, 495), Vector2(800, 468), Vector2(964, 509), Vector2(1044, 570), Vector2(1044, 628), Vector2(528, 628)], Color("#2b2320"))
-	# Riveted opening, lamps and mine rails, intentionally separate from UI buttons.
-	var arch := PackedVector2Array([Vector2(671, 511), Vector2(671, 278), Vector2(712, 216), Vector2(854, 216), Vector2(900, 275), Vector2(900, 490)])
-	_art.draw_polyline(arch, Color("#201813"), 27, true)
-	_art.draw_polyline(arch, Color("#836449"), 17, true)
-	_art.draw_polyline(arch, Color("#a8865e"), 3, true)
-	_art.draw_line(Vector2(754, 450), Vector2(666, 618), Color("#857360"), 6, true)
-	_art.draw_line(Vector2(821, 450), Vector2(897, 618), Color("#857360"), 6, true)
-	for i in range(7):
-		var t := float(i * i) / 36.0
-		_art.draw_line(Vector2(755, 451).lerp(Vector2(665, 613), t) - Vector2(9, 0), Vector2(820, 451).lerp(Vector2(897, 613), t) + Vector2(9, 0), Color("#553c2b"), 3.0 + 5.0 * t)
-	for x in [697, 873]:
-		var lamp := Vector2(x, 252)
-		for j in range(4, 0, -1):
-			_art.draw_circle(lamp, j * 9.0, Color(1.0, 0.57, 0.18, 0.07 + 0.02 * sin(_time * 2.8)))
-		_art.draw_circle(lamp, 6, Color("#ffcf75"))
-	# Mineral silhouettes add a small emerald accent to the otherwise warm scene.
-	for i in range(5):
-		var base := Vector2(916 + i * 18, 507 + absf(float(i - 2)) * 7)
-		var tip := base + Vector2((i - 2) * 9, -84 + absf(float(i - 2)) * 15)
-		var crown := base.lerp(tip, 0.72)
-		_poly([base - Vector2(12, 0), crown - Vector2(14, 0), tip, crown + Vector2(13, 1), base + Vector2(11, 0)], Color("#27634a"))
-		_poly([base, crown, tip, crown + Vector2(13, 1), base + Vector2(11, 0)], Color("#61a56b"))
-		_art.draw_line(tip, crown - Vector2(14, 0), Color("#bdd692"), 1, true)
-	_hazard_strip(Vector2(684, 283), 200, 8)
-	for i in range(29):
-		var p := Vector2(551 + (i * 197) % 471, 167 + fposmod(float(i * 83) - _time * (4 + i % 8), 415))
-		_art.draw_circle(p, 1.0 + (i % 3) * 0.25, Color("#ffcc8b6a"))
-
+	_art.draw_texture_rect(SHIFT_COVER, Rect2(525, 91, 522, 535), false)
 
 func _practice_row(panel: Control, id: String, start: String, resume: String, restart: String, saved: bool, y: int) -> void:
 	var practice := _button(panel, resume if saved else start, Rect2(24,y,275 if saved else 409,36), func():

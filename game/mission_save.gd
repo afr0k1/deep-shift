@@ -1,9 +1,12 @@
 extends RefCounted
 
 ## One portable mid-mission save. Never instantiate objects from disk.
+const Crew = preload("res://game/campaign_crew.gd")
+const Campaign = preload("res://missions/campaign.gd")
 const Simulation = preload("res://game/mine_sim.gd")
 const SLOT := "user://mission_save.rrs"
 const CHECKPOINT_DIR := "user://mission_checkpoints"
+const SCORE_CYCLE_SEC := 128.0 # Current looping A Light Below suite, seconds.
 const VERSION := 31
 const EXPERIMENTAL_PLANT_VERSION := 32
 const GEOLOGY_FOOTPRINT_VERSION := 33
@@ -159,8 +162,17 @@ static func _uses_grinder_scanner(state:Dictionary)->bool:
 	var parking=state.get("parked_vehicles",{})
 	return (crew is Array and crew.any(func(w):return w is Dictionary and w.get("vehicle")=="granite_grinder" and (w.has("vehicle_scanner") or w.has("scanner_upgrade_pending")))) or (parking is Dictionary and parking.values().any(func(v):return v is Dictionary and v.get("kind")=="granite_grinder" and v.has("vehicle_scanner")))
 
-static func write_slot(mission_id: String, sim, path: String = SLOT) -> Error:
-	return _write_data(capture(mission_id, sim), path)
+static func _capture_with_view(mission_id: String, sim, manual_zoom: float, service := {}, score_sec := -1.0, manual_orbit := INF) -> Dictionary:
+	var data := capture(mission_id,sim)
+	if manual_orbit != INF:data["manual_orbit"]=manual_orbit
+	if manual_zoom != 0.0:
+		data["manual_zoom"] = manual_zoom
+	if score_sec != -1.0:data["score_sec"] = score_sec
+	if not service.is_empty():data["service"] = service.duplicate(true)
+	return data
+
+static func write_slot(mission_id: String, sim, path: String = SLOT, manual_zoom := 0.0, score_sec := -1.0, manual_orbit := INF) -> Error:
+	return _write_data(_capture_with_view(mission_id,sim,manual_zoom,{},score_sec,manual_orbit), path)
 
 static func _write_data(data: Dictionary, path: String) -> Error:
 	if not _validate(data):
@@ -190,7 +202,7 @@ static func _valid_checkpoint_id(mission_id: String) -> bool:
 static func _checkpoint_path(mission_id: String) -> String:
 	return CHECKPOINT_DIR.path_join(mission_id + ".rrs")
 
-static func save_checkpoint(mission_id: String, sim) -> Dictionary:
+static func save_checkpoint(mission_id: String, sim, manual_zoom := 0.0, service := {}, score_sec := -1.0, manual_orbit := INF) -> Dictionary:
 	var result := {"checkpoint_error": ERR_INVALID_PARAMETER, "latest_error": ERR_SKIP}
 	if not _valid_checkpoint_id(mission_id):
 		return result
@@ -200,7 +212,7 @@ static func save_checkpoint(mission_id: String, sim) -> Dictionary:
 		if created != OK:
 			result.checkpoint_error = created
 			return result
-	var data := capture(mission_id, sim)
+	var data := _capture_with_view(mission_id,sim,manual_zoom,service,score_sec,manual_orbit)
 	result.checkpoint_error = _write_data(data, _checkpoint_path(mission_id))
 	if result.checkpoint_error != OK:
 		return result
@@ -298,6 +310,11 @@ static func restore(sim, data: Dictionary) -> bool:
 	var classic:bool=checked.mission_id=="t07" and checked.state.work_tempo==Simulation.PcTempo.VEHICLE_TRAINING
 	sim.set_drill_relay(classic or checked.mission_id == Simulation.DrillRelay.ID,classic)
 	sim.set_site_barriers(_allows_site_barriers(checked.mission_id,checked.state))
+	var authored:=Campaign.mission(checked.mission_id)
+	var rows:Array=authored.get("rows",[])
+	var matching_layout:bool=rows.size()==sim.height and not rows.is_empty() and rows[0].length()==sim.width
+	sim.share_builder_with_collection = matching_layout and authored.get("share_builder_with_collection",false)
+	sim.set_excavation_deposits(authored.get("excavation_deposits",[]) if matching_layout else [])
 	sim.set_classic_grinder_delivery(checked.state.get("classic_grinder_delivery",false))
 	sim.set_classic_digger_upgrades(checked.state.get("classic_digger_upgrades",false))
 	sim.set_classic_truck_upgrades(checked.state.get("classic_truck_upgrades",false))
@@ -326,8 +343,15 @@ static func restore(sim, data: Dictionary) -> bool:
 static func _prepare(data: Dictionary) -> Dictionary:
 	if not data.get("version") is int:
 		return {}
+	# This authored dispatch flag was added without a save-version bump. Older
+	# slots in every envelope lack it; restore() reapplies the mission rule
+	# after checking the layout. All other fields retain strict validation.
+	if data.get("state") is Dictionary and not data.state.has("share_builder_with_collection"):
+		data = data.duplicate()
+		data.state = data.state.duplicate()
+		data.state["share_builder_with_collection"] = false
 	if data.version in [VERSION, EXPERIMENTAL_PLANT_VERSION, GEOLOGY_FOOTPRINT_VERSION, REFINERY_FOOTPRINT_VERSION, SUPER_FOOTPRINT_VERSION, WORKSHOP_FOOTPRINT_VERSION, FULL_POWER_VERSION, FULL_PAD_VERSION, OPTIONAL_DOCK_VERSION, WATER_RETURN_VERSION, CLASSIC_GRINDER_VERSION, CHROME_ENGINE_VERSION, DIGGER_UPGRADES_VERSION, DIGGER_SCANNER_VERSION, TRUCK_UPGRADES_VERSION, GRINDER_SCANNER_VERSION, HOVER_UPGRADES_VERSION, DOZER_UPGRADES_VERSION, DOZER_ENGINE_VERSION, DOZER_CARGO_VERSION, VEHICLE_LESSON_VERSION, VEHICLE_LESSON_PACE_VERSION, BUILDING_RETURN_VERSION, STAGED_RETURN_VERSION, LESSON_AIR_RETURN_VERSION, BAT_DROP_VERSION, BAT_PANIC_VERSION, SPIDER_SLIP_VERSION, ICE_DROP_VERSION, ICE_MEAL_VERSION, ICE_SPY_MEAL_VERSION, AIR_RAIDERS_MEAL_VERSION, ROCK_MEAL_VERSION, LAVA_MEAL_VERSION, LAVA_LAUGHTER_MEAL_VERSION, STORE_STRIKE_VERSION, ROCK_WALL_EMERGE_VERSION, ROCK_ROAD_STAMP_VERSION, ALL_ROCK_STAMPS_VERSION]:
-		return data if _validate(data) else {}
+		return _normalized_jobs(data) if _validate(data) else {}
 	if not data.version in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30] or data.size() != 3 or not data.get("mission_id") is String or not data.get("state") is Dictionary:
 		return {}
 	var prior: Dictionary = data.state
@@ -344,7 +368,7 @@ static func _prepare(data: Dictionary) -> Dictionary:
 	if data.version in [28, 29, 30]:
 		var previous := data.duplicate(true)
 		previous.version = VERSION
-		return previous if _validate(previous) else {}
+		return _normalized_jobs(previous) if _validate(previous) else {}
 	if prior.get("work_tempo") in [Simulation.PcTempo.VEHICLES_AND_AUTHORED_DRILLING, Simulation.PcTempo.AUTHORED_DRILLING_ONLY]:
 		return {}
 	if data.version < 27 and prior.get("work_tempo") in [Simulation.PcTempo.VEHICLES_AND_SOFT_ROCK, Simulation.PcTempo.SOFT_ROCK_ONLY]:
@@ -458,7 +482,7 @@ static func _prepare(data: Dictionary) -> Dictionary:
 		upgraded.state["work_tempo"] = Simulation.PcTempo.LEGACY
 	if data.version < 26:
 		upgraded.state["assisted_drill_work"] = {}
-	return upgraded if _validate(upgraded) else {}
+	return _normalized_jobs(upgraded) if _validate(upgraded) else {}
 
 static func _migrate_recovery(data: Dictionary) -> void:
 	var state: Dictionary = data.state
@@ -538,8 +562,33 @@ static func _valid_points(points: Array, cells: Dictionary) -> bool:
 			return false
 	return true
 
+# Only after full validation of the original record. Never rewrite a slot.
+static func _normalized_jobs(data:Dictionary)->Dictionary:
+	if data.state.job_order.size()==4:return data
+	var copy:=data.duplicate(true)
+	var order:Array=copy.state.job_order
+	var prefs:Dictionary=copy.state.resource_priority
+	var mode:int=prefs.get("rubble_mode",0)
+	var mask:int=prefs.get("paused_jobs",0)
+	order.insert(order.find("dig")+(0 if mode==1 else 1),"clear")
+	if mode==0:prefs["legacy_mixed_orders"]=true
+	if mode==2 or (mask & 1)!=0:prefs["paused_jobs"]=mask|8
+	prefs.erase("rubble_mode")
+	return copy
+
 static func _validate(data: Dictionary) -> bool:
-	if data.size() != 3 or not data.get("version") is int or not data.get("version") in [VERSION, EXPERIMENTAL_PLANT_VERSION, GEOLOGY_FOOTPRINT_VERSION, REFINERY_FOOTPRINT_VERSION, SUPER_FOOTPRINT_VERSION, WORKSHOP_FOOTPRINT_VERSION, FULL_POWER_VERSION, FULL_PAD_VERSION, OPTIONAL_DOCK_VERSION, WATER_RETURN_VERSION, CLASSIC_GRINDER_VERSION, CHROME_ENGINE_VERSION, DIGGER_UPGRADES_VERSION, DIGGER_SCANNER_VERSION, TRUCK_UPGRADES_VERSION, GRINDER_SCANNER_VERSION, HOVER_UPGRADES_VERSION, DOZER_UPGRADES_VERSION, DOZER_ENGINE_VERSION, DOZER_CARGO_VERSION, VEHICLE_LESSON_VERSION, VEHICLE_LESSON_PACE_VERSION, BUILDING_RETURN_VERSION, STAGED_RETURN_VERSION, LESSON_AIR_RETURN_VERSION, BAT_DROP_VERSION, BAT_PANIC_VERSION, SPIDER_SLIP_VERSION, ICE_DROP_VERSION, ICE_MEAL_VERSION, ICE_SPY_MEAL_VERSION, AIR_RAIDERS_MEAL_VERSION, ROCK_MEAL_VERSION, LAVA_MEAL_VERSION, LAVA_LAUGHTER_MEAL_VERSION, STORE_STRIKE_VERSION, ROCK_WALL_EMERGE_VERSION, ROCK_ROAD_STAMP_VERSION, ALL_ROCK_STAMPS_VERSION] or not data.get("mission_id") is String or not data.get("state") is Dictionary:
+	if data.has("score_sec"):
+		var t = data.score_sec
+		if not t is float or not is_finite(t) or t < 0.0 or t >= SCORE_CYCLE_SEC:return false
+	if data.has("manual_orbit"):
+		var yaw=data.manual_orbit
+		if not yaw is float or not is_finite(yaw) or yaw < -PI or yaw > PI:return false
+	if data.has("manual_zoom"):
+		var z = data.manual_zoom
+		var minimum := 0.45 if data.get("mission_id") == "m11" else 0.7
+		if not z is float or not is_finite(z) or z < minimum or z > 3.0: return false
+	if data.has("service") and (not Crew.main_id(data.get("mission_id")) or not data.get("state") is Dictionary or not Crew.valid_checkpoint(data.service,data.state.get("workers"))):return false
+	if data.size() != 3+int(data.has("manual_orbit"))+int(data.has("manual_zoom"))+int(data.has("service"))+int(data.has("score_sec")) or not data.get("version") is int or not data.get("version") in [VERSION, EXPERIMENTAL_PLANT_VERSION, GEOLOGY_FOOTPRINT_VERSION, REFINERY_FOOTPRINT_VERSION, SUPER_FOOTPRINT_VERSION, WORKSHOP_FOOTPRINT_VERSION, FULL_POWER_VERSION, FULL_PAD_VERSION, OPTIONAL_DOCK_VERSION, WATER_RETURN_VERSION, CLASSIC_GRINDER_VERSION, CHROME_ENGINE_VERSION, DIGGER_UPGRADES_VERSION, DIGGER_SCANNER_VERSION, TRUCK_UPGRADES_VERSION, GRINDER_SCANNER_VERSION, HOVER_UPGRADES_VERSION, DOZER_UPGRADES_VERSION, DOZER_ENGINE_VERSION, DOZER_CARGO_VERSION, VEHICLE_LESSON_VERSION, VEHICLE_LESSON_PACE_VERSION, BUILDING_RETURN_VERSION, STAGED_RETURN_VERSION, LESSON_AIR_RETURN_VERSION, BAT_DROP_VERSION, BAT_PANIC_VERSION, SPIDER_SLIP_VERSION, ICE_DROP_VERSION, ICE_MEAL_VERSION, ICE_SPY_MEAL_VERSION, AIR_RAIDERS_MEAL_VERSION, ROCK_MEAL_VERSION, LAVA_MEAL_VERSION, LAVA_LAUGHTER_MEAL_VERSION, STORE_STRIKE_VERSION, ROCK_WALL_EMERGE_VERSION, ROCK_ROAD_STAMP_VERSION, ALL_ROCK_STAMPS_VERSION] or not data.get("mission_id") is String or not data.get("state") is Dictionary:
 		return false
 	var id: String = data.mission_id
 	if id.is_empty() or id.length() > 80:
@@ -733,10 +782,38 @@ static func _validate(data: Dictionary) -> bool:
 		if remaining < 0 or remaining > 4 or (remaining > 0 and state.cells[cell] != "ore") or (remaining == 0 and state.cells[cell] not in ["floor","rubble"]):
 			return false
 	var priority_sample:Dictionary={"first":"","crystal_enabled":true,"ore_enabled":true}
+	var old_jobs:bool=state.job_order.size()==3
+	var expected_jobs:Array=["dig","build","haul"] if old_jobs else ["dig","clear","build","haul"]
+	if state.job_order.size()!=expected_jobs.size() or not expected_jobs.all(func(j):return j in state.job_order):return false
+	if state.resource_priority.has("legacy_mixed_orders"):
+		if old_jobs or not state.resource_priority.legacy_mixed_orders is bool or not state.resource_priority.legacy_mixed_orders or state.job_order.find("clear")!=state.job_order.find("dig")+1:return false
+		priority_sample["legacy_mixed_orders"]=true
+	if state.resource_priority.has("rubble_mode"):
+		if not old_jobs:return false
+		if not state.resource_priority.rubble_mode is int or state.resource_priority.rubble_mode not in [1,2]:return false
+		priority_sample["rubble_mode"]=1
 	if state.resource_priority.has("barriers_enabled"):
 		if not _allows_site_barriers(id,state):return false
 		priority_sample["barriers_enabled"]=true
-	if not _valid_record(state.resource_priority,priority_sample) or state.resource_priority.first not in ["map","crystal","ore"]:
+	if state.resource_priority.has("pending_braces"):
+		var orders=state.resource_priority.pending_braces
+		if not orders is Array or orders.is_empty() or orders.size()>state.cells.size():return false
+		var seen:Dictionary={}
+		for cell in orders:
+			if not cell is Vector2i or seen.has(cell) or not state.cells.get(cell,"") in ["dirt","wall","hard_rock","crystal","ore"] or state.reinforced_walls.has(cell) or cell in state.queued or (state.fog_enabled and not state.revealed.has(cell)):return false
+			if state.workers.any(func(w):return w is Dictionary and w.get("state")=="reinforcing" and w.get("target")==cell):return false
+			seen[cell]=true
+		priority_sample["pending_braces"]=[]
+	if state.resource_priority.has("pending_repairs"):
+		var orders=state.resource_priority.pending_repairs
+		if not orders is Array or orders.is_empty() or orders.size()>state.structures.size():return false
+		var seen:Dictionary={}
+		for cell in orders:
+			if not cell is Vector2i or seen.has(cell) or not state.structures.has(cell) or not state.structures[cell] is Dictionary or not state.structures[cell].get("integrity",100) is int or state.structures[cell].get("integrity",100)>=100 or (state.fog_enabled and not state.revealed.has(cell)):return false
+			if state.workers.any(func(w):return w is Dictionary and w.get("state")=="repairing" and w.get("target")==cell):return false
+			seen[cell]=true
+		priority_sample["pending_repairs"]=[]
+	if not _valid_record_optional(state.resource_priority,priority_sample,"paused_jobs",1,7 if old_jobs else 15) or state.resource_priority.first not in ["map","crystal","ore"]:
 		return false
 	if state.oxygen_economy:
 		if state.oxygen_capacity <= 0.0 or state.oxygen_remaining < 0.0 or state.oxygen_remaining > state.oxygen_capacity or (state.oxygen_remaining == 0.0 and not state.failed):
@@ -851,13 +928,14 @@ static func _valid_carrier(state: Dictionary) -> bool:
 static func _valid_cargo_launch(state: Dictionary, dock, water) -> bool:
 	return dock is Vector2i and water is Vector2i and (Vector2i(dock)-Vector2i(water)).length_squared() == 1 and state.structures.get(dock,{}).get("kind","") == "docks" and state.cells.get(water,"") == "water"
 
-static func _valid_vehicle_receipt(state:Dictionary,kind:String,count:int)->bool:
+static func _valid_vehicle_receipt(state:Dictionary,kind:String,count:int,independent:=false)->bool:
+	if independent:return Simulation.INDEPENDENT_VEHICLE_COSTS.has(kind) and count==int(Simulation.INDEPENDENT_VEHICLE_COSTS[kind])
 	if state.get("classic_grinder_delivery",false) and kind in ["granite_grinder","chrome_crusher","large_laser_cutter"]:
 		return count==int({"granite_grinder":3,"chrome_crusher":5,"large_laser_cutter":4}[kind])
 	return count>0 and count<=int(Simulation.RETURNABLE.get(kind,0))
 
 static func _valid_parked(state: Dictionary, mission_id: String) -> bool:
-	if not state.vehicle_parking and not state.parked_vehicles.is_empty():
+	if not state.vehicle_parking and state.parked_vehicles.values().any(func(rig):return not rig is Dictionary or rig.get("kind")!="rapid_rider"):
 		return false
 	if not _mapped_points(state.parked_vehicles, state.cells, TYPE_DICTIONARY):
 		return false
@@ -867,8 +945,37 @@ static func _valid_parked(state: Dictionary, mission_id: String) -> bool:
 		return false
 	for point in state.parked_vehicles:
 		var rig: Dictionary = state.parked_vehicles[point]
+		if rig.get("kind")=="rapid_rider":
+			var boat_template:Dictionary={"kind":"","upgraded":false,"dock_origin":NO_CELL,"water_paid_crystals":2}
+			if rig.has("driver_requested"):
+				if rig.driver_requested!=true or state.workers.any(func(w):return w is Dictionary and w.get("state")=="boarding_parked" and w.get("target")==point):return false
+				boat_template["driver_requested"]=true
+			if not _valid_record(rig,boat_template) or rig.upgraded or rig.water_paid_crystals!=2 or not _valid_cargo_launch(state,rig.dock_origin,point) or (state.fog_enabled and [point,rig.dock_origin].any(func(c):return not state.revealed.has(c))):return false
+			var dock:Dictionary=state.structures[rig.dock_origin]
+			if dock.has("dock_facing") and rig.dock_origin+dock.dock_facing!=point:return false
+			if state.cells.get(rig.dock_origin)!="floor" or state.structures.has(point) or state.construction_sites.has(point) or state.stranded.has(point) or (point==state.cargo_carrier_cell and not state.cargo_carrier_recovered):return false
+			for records in [state.structures,state.construction_sites]:
+				for other_dock in records:
+					var other:Dictionary=records[other_dock]
+					if other_dock!=rig.dock_origin and other.has("dock_facing") and other_dock+other.dock_facing==point:return false
+			if state.workers.any(func(w):return w is Dictionary and w.get("state")!="evacuated" and (w.get("cell")==point and w.get("vehicle")!="tunnel_scout" or w.get("rapid_berth",NO_CELL)==point or (w.get("ferry_home")==point and (w.get("vehicle") in Simulation.WATER_RETURNABLE or w.has("rapid_berth") or w.get("state")=="launching")))):return false
+			continue
 		var relay_chrome: bool = relay and rig.get("kind") == "chrome_crusher" and Simulation.DrillRelay.chrome_parked_cell(point,state.cells,classic)
 		var template:Dictionary={"kind":"","upgraded":false}
+		if rig.has("independent_driver"):
+			if not Simulation.INDEPENDENT_VEHICLE_COSTS.has(rig.get("kind","")) or rig.independent_driver!=true or rig.get("vehicle_paid_crystals")!=int(Simulation.INDEPENDENT_VEHICLE_COSTS[rig.kind]):return false
+			template["independent_driver"]=true
+		if rig.has("on_super_pad"):
+			var pad:Dictionary=state.structures.get(point,{})
+			if rig.on_super_pad!=true or not rig.get("independent_driver",false) or rig.get("kind") not in ["loader_dozer","granite_grinder"] or pad.get("kind")!="super_teleport" or not pad.has("super_facing"):return false
+			template["on_super_pad"]=true
+		if rig.has("driver_requested"):
+			if not (rig.get("kind")=="hover_scout" or rig.get("independent_driver",false)) or rig.driver_requested!=true or (state.fog_enabled and not state.revealed.has(point)):return false
+			if state.workers.any(func(w):return w is Dictionary and w.get("state")=="boarding_parked" and w.get("target")==point):return false
+			template["driver_requested"]=true
+		if rig.has("yaw_deg"):
+			if rig.get("kind") not in Simulation.PARK_HEADING_KINDS or not rig.yaw_deg is int or rig.yaw_deg<0 or rig.yaw_deg>=360:return false
+			template["yaw_deg"]=0
 		var small_engine:bool=(state.get("classic_digger_upgrades",false) and rig.get("kind")=="small_digger") or (state.get("classic_truck_upgrades",false) and rig.get("kind")=="small_truck") or (state.get("classic_hover_upgrades",false) and rig.get("kind")=="hover_scout") or (state.get("classic_dozer_engine",false) and rig.get("kind")=="loader_dozer")
 		if rig.has("engine_upgraded"):
 			if not small_engine or rig.engine_upgraded!=true:return false
@@ -876,9 +983,9 @@ static func _valid_parked(state: Dictionary, mission_id: String) -> bool:
 		if rig.has("vehicle_scanner"):
 			if not (small_engine or (state.get("classic_truck_upgrades",false) and rig.get("kind")=="granite_grinder") or (state.get("classic_dozer_upgrades",false) and rig.get("kind")=="loader_dozer")) or rig.vehicle_scanner!=true:return false
 			template["vehicle_scanner"]=true
-		if not _valid_record_optional(rig, template, "vehicle_paid_crystals", 1, 5) or (rig.kind not in Simulation.PARKABLE and not relay_chrome) or state.cells[point] not in ["floor","rubble"] or state.structures.has(point) or state.construction_sites.has(point):
+		if not _valid_record_optional(rig, template, "vehicle_paid_crystals", 1, 5) or (rig.kind not in Simulation.PARKABLE and not relay_chrome) or state.cells[point] not in ["floor","rubble"] or (state.structures.has(point) and not rig.get("on_super_pad",false)) or state.construction_sites.has(point):
 			return false
-		if rig.has("vehicle_paid_crystals") and not _valid_vehicle_receipt(state,rig.kind,rig.vehicle_paid_crystals):
+		if rig.has("vehicle_paid_crystals") and not _valid_vehicle_receipt(state,rig.kind,rig.vehicle_paid_crystals,rig.get("independent_driver",false)):
 			return false
 		if rig.upgraded and rig.kind not in Simulation.VEHICLE_DRILL_KIT_KINDS and not (state.get("classic_dozer_cargo",false) and rig.kind=="loader_dozer"):
 			return false
@@ -1462,7 +1569,7 @@ static func _valid_bat_motion(bat: Dictionary) -> bool:
 static func _valid_tools(tools: Array) -> bool:
 	var seen := {}
 	for tool in tools:
-		if not tool in ["drill", "shovel", "hammer", "freezer", "pusher"] or seen.has(tool):
+		if not tool in ["drill", "shovel", "hammer", "freezer", "pusher", "spanner"] or seen.has(tool):
 			return false
 		seen[tool] = true
 	return true
@@ -1492,6 +1599,8 @@ static func _valid_workers(defaults, state: Dictionary, belt_practice: bool) -> 
 				worker_template["rider_manual"] = true
 			if w.has("vehicle_paid_crystals"):
 				worker_template["vehicle_paid_crystals"] = 0
+			if w.has("independent_driver"):
+				worker_template["independent_driver"]=true
 			if w.has("water_paid_crystals"):
 				worker_template["water_paid_crystals"] = 0
 			if w.has("refund_crystals"):
@@ -1528,6 +1637,10 @@ static func _valid_workers(defaults, state: Dictionary, belt_practice: bool) -> 
 			for field in ["engine_upgraded","engine_upgrade_pending","vehicle_scanner","scanner_upgrade_pending"]:
 				if w.has(field):
 					worker_template[field] = true
+		if w.has("mounted_yaw_deg"):
+			if w.get("vehicle") not in Simulation.PARK_HEADING_KINDS or not w.mounted_yaw_deg is int or w.mounted_yaw_deg<0 or w.mounted_yaw_deg>=360:return false
+			worker_template=worker_template.duplicate()
+			worker_template["mounted_yaw_deg"]=0
 		if w.has("personal_pickup"):
 			worker_template = worker_template.duplicate()
 			worker_template["personal_pickup"] = true
@@ -1600,7 +1713,8 @@ static func _valid_workers(defaults, state: Dictionary, belt_practice: bool) -> 
 			return false
 		if w.state == "recovery_return" and (not w.get("recovery_rig", false) or w.target != state.base or state.recovered_vehicle):
 			return false
-		if w.has("vehicle_paid_crystals") and (not _valid_vehicle_receipt(state,w.vehicle,w.vehicle_paid_crystals) or w.get("recovery_rig",false)):
+		if w.has("independent_driver") and (w.independent_driver!=true or not Simulation.INDEPENDENT_VEHICLE_COSTS.has(w.vehicle) or w.get("vehicle_paid_crystals")!=int(Simulation.INDEPENDENT_VEHICLE_COSTS[w.vehicle]) or not w.get("pilot" if w.vehicle=="tunnel_scout" else "driver",false)):return false
+		if w.has("vehicle_paid_crystals") and (not _valid_vehicle_receipt(state,w.vehicle,w.vehicle_paid_crystals,w.get("independent_driver",false)) or w.get("recovery_rig",false)):
 			return false
 		if state.get("classic_grinder_delivery",false):
 			if w.boarding_vehicle in ["granite_grinder","chrome_crusher","large_laser_cutter"]:
@@ -1618,6 +1732,11 @@ static func _valid_workers(defaults, state: Dictionary, belt_practice: bool) -> 
 			return false
 		if not w.cargo in ["", "ore", "crystal", "stud", "discharged","barrier"] or not w.pile_kind in ["", "ore", "crystal"] or w.cargo_units.size() > (6 if w.vehicle == "small_truck" and w.get("vehicle_upgraded", false) else 3):
 			return false
+		if w.vehicle=="small_truck" and w.state in ["collecting","hauling","cargo_waiting"]:
+			# Positive progress in these states belongs to an already-loaded
+			# stationary bed; zero is the old and normal in-transit case.
+			if w.progress<0.0 or w.progress>1.0: return false
+			if w.progress>0.0 and (w.cargo_units.is_empty() or w.pos!=Vector2(w.cell)):return false
 		for unit in w.cargo_units:
 			if not unit in ["ore", "crystal"]:
 				return false
@@ -1647,17 +1766,20 @@ static func _valid_workers(defaults, state: Dictionary, belt_practice: bool) -> 
 				return false
 		if w.state == "boarding_parked":
 			var rig: Dictionary = state.parked_vehicles.get(w.target,{})
-			if not state.vehicle_parking or rig.is_empty() or w.vehicle != "" or not w.cargo.is_empty() or not w.cargo_units.is_empty():
+			if (not state.vehicle_parking and rig.get("kind")!="rapid_rider") or rig.is_empty() or w.vehicle != "" or not w.cargo.is_empty() or not w.cargo_units.is_empty():
 				return false
+			if rig.kind=="rapid_rider":
+				if not w.get("sailor",false) or w.has("rapid_berth") or (w.cell if w.path.is_empty() else w.path.back())!=rig.dock_origin or w.path.any(func(c):return state.cells.get(c) not in ["floor","base","rubble"]):return false
 			if rig.kind == "tunnel_scout" and not w.get("pilot",false):
 				return false
-			if rig.kind != "tunnel_scout" and (state.strict_driver or rig.kind in ["hover_scout","loader_dozer"] or (state.get("classic_grinder_delivery",false) and rig.kind=="granite_grinder")) and not w.get("driver",false):
+			if rig.kind not in ["tunnel_scout","rapid_rider"] and (state.strict_driver or rig.get("independent_driver",false) or rig.kind in ["hover_scout","loader_dozer"] or (state.get("classic_grinder_delivery",false) and rig.kind=="granite_grinder")) and not w.get("driver",false):
 				return false
 			if state.workers.filter(func(other): return other.state == "boarding_parked" and other.target == w.target).size() > 1:
 				return false
 		if (w.get("tools",[]).has("pusher") or w.get("tool_pending","")=="pusher") and (not state.defense_alert_enabled or not state.get("classic_store_strike",false)):return false
+		if (w.get("tools",[]).has("spanner") or w.get("tool_pending","")=="spanner") and not state.strict_repair:return false
 		if w.state == "fetching_tool":
-			if (belt_practice and w.get("tools", []).size() >= 2 + w.belt_level) or not w.get("tool_pending", "") in ["drill", "shovel", "hammer", "freezer", "pusher"] or w.get("tools", []).has(w.tool_pending) or w.target != state.base or w.vehicle != "" or not w.cargo.is_empty():
+			if (belt_practice and w.get("tools", []).size() >= 2 + w.belt_level) or not w.get("tool_pending", "") in ["drill", "shovel", "hammer", "freezer", "pusher", "spanner"] or w.get("tools", []).has(w.tool_pending) or w.target != state.base or w.vehicle != "" or not w.cargo.is_empty():
 				return false
 		elif w.has("tool_pending"):
 			return false

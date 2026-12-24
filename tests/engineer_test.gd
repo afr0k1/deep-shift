@@ -16,8 +16,7 @@ func _initialize() -> void:
 	assert(s.structures[training].powered and s.ore == 0 and s.crystals == 0)
 	s.structures[support]["integrity"] = 65
 	s.request_repair(support)
-	assert(s.workers[0].state == "idle")
-	s.action_at(training,"train_engineer")
+	assert(s.workers[0].state == "training_engineer" and support in s.pending_repairs())
 	s.advance(1.7)
 	assert(s.workers[0].state == "training_engineer" and not s.workers[0].get("engineer",false))
 	var file := "user://engineer_test.rrs"
@@ -25,11 +24,10 @@ func _initialize() -> void:
 	assert(Save.restore(s,Save.read_slot(file)))
 	s.advance(4.0)
 	assert(s.workers[0].engineer)
-	s.request_repair(support)
-	s.advance(4.0)
-	assert(not s.structures[support].has("integrity"))
+	s.advance(9.0)
+	assert(not s.structures[support].has("integrity") and s.pending_repairs().is_empty() and s.workers[0].get("tools",[]).has("spanner"))
 	Save.delete_slot(file)
-	print("PASS: engineer training path, strict repair, and suspended training save")
+	print("PASS: queued strict repair automatically trains engineer; suspended training save resumes and repairs")
 	_migrate_v4_active_repair()
 	quit()
 

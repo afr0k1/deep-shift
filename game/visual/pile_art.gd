@@ -127,17 +127,20 @@ func pile(ore: int,crystal: int,seed_value: int) -> Node3D:
 	var nb := clampi(crystal,0,7)
 	var key := Vector3i(na,nb,posmod(seed_value,11))
 	if not stash.has(key):
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 1118831+key.z
 		var mesh := ArrayMesh.new()
+		# Two neighbouring, seeded scatter lobes. Never use the current stock to
+		# lay them out: a miner lifting ore must not rearrange nearby crystals.
+		var bearing := key.z * 2.39996323
 		for q in 2:
 			var s := _surfaces(metals if q==0 else glass)
 			var n := na if q==0 else nb
-			var shift := (1.0 if q==0 else -1.0)*.178 if na>0 and nb>0 else 0.0
+			var shift := (.134 if q==0 else -.134)
 			for i in n:
-				var a := i*2.38+rng.randf_range(-.2,.2)
-				var d := sqrt(float(i))* (.059 if na>0 and nb>0 else .092)
-				var p := Vector3(sin(a)*d+shift,.029,cos(a)*d)
+				var rng := RandomNumberGenerator.new()
+				rng.seed = 1118831 + key.z*379 + q*7919 + i*139
+				var a := i*2.39996323+rng.randf_range(-.20,.20)+q*.51
+				var d := sqrt(float(i))*.070
+				var p := Vector3(sin(a)*d+shift,.029,cos(a)*d).rotated(Vector3.UP,bearing)
 				var radius := rng.randf_range(.058,.107)*(1.27 if i==0 else 1.0)
 				var h := radius*rng.randf_range(1.0,1.8) if q==0 else radius*rng.randf_range(1.9,2.77)
 				var rim := Vector3(cos(a+.83+q*.65),0,sin(a+.83+q*.65))

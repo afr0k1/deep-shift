@@ -1,0 +1,11 @@
+# T03: a second power path no longer eats the final upgrade
+
+The original Windows [early building lesson](https://youtu.be/2jQ93-cdJeY?t=747) and [maintenance manual, printed pp. 32–33](https://www.bestoldgames.net/lego-rock-raiders/extras/win-manual) show building/upgrade orders. Our prices, ore face placement and number of chips are Deep Shift design, not retail measurements.
+
+A fresh, uninstructed screen-only playtest of v332 won the direct route in 2:00 on the in-game clock: store upgrade, path, pad, pad upgrade, station, station upgrade. Starting 37 ore pays for that exact layout. The lesson itself permits extending the path. On a second playthrough the tester actually placed a station beyond a second path, ran into 3/5 ore, drilled the brown face, waited for the only piece to be delivered, and still had just 4/5. Old objective misleadingly kept asking them to upgrade.
+
+In a **new** T03 the same visible face yields four finite chips through actual drilling. The shortage objective now explains the current warehouse balance and points to either the known ore face, loose mineral or a delivery. No new starting ore, free credit or hidden-coordinate hint. Verified two paths, station at 3/5, drill working, save with three chips remaining and one on the floor, leave to menu / Continue, automatic transport, pay 5 and win. A separate clean direct route still requires no mining.
+
+In **old** T03 saves the terrain and ore are not regenerated. When an extra path is redundant you can inspect it with the drilling/selection tool and dismantle it: 2 ore refunded once. The only connection to a building cannot be removed. F5 from a real earlier v332 pack at 3/5, reopen in current pack, check core road disabled, select and reclaim spare road, finish. This direct refund cannot remove a path that remains vital to a building. Replanning with the game’s separate building-return control is not part of this test. The deliberate extra-path playtest above is exactly such an example.
+
+Repro: tests/t03_second_road_recovery.gd (normal input at real screen positions). For the legacy flow, stage the external test, run it against the earlier PCK with before save-shortage, launch the newer PCK on a copy of the same complete profile with legacy-refund. Independent screen observer and scripted coverage are distinct; no Windows-native claim.

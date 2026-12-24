@@ -30,7 +30,7 @@ func _test() -> void:
 	menu.set_status("Не удалось сохранить", false)
 	assert(menu._status.text.contains("Не удалось") and menu.visible)
 	var canvas := Rect2(Vector2.ZERO, Vector2(root.size))
-	for key in menu._buttons:
+	for key in menu._buttons.slice(0,5):
 		assert(key.is_visible_in_tree() and key.focus_mode == Control.FOCUS_ALL)
 		assert(canvas.encloses(key.get_global_rect()))
 		key.pressed.emit()

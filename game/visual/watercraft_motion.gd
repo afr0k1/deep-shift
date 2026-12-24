@@ -32,7 +32,7 @@ static func transfer(hull:Node3D,heading:float)->void:
 static func pose(hull:Node3D,carrier:bool,travel:float,heading:float,dt:float,paused:bool,offset:float=0.0,departing:bool=false)->float:
 	if paused:return float(hull.get_meta("water_wake",0.0))
 	dt=maxf(dt,.00001)
-	var distance:=clampf(travel,0.0,.22)
+	var distance:=clampf(travel,0.0,maxf(.22,dt*4.0))
 	var norm:=1.5 if carrier else 2.5
 	var old:=float(hull.get_meta("water_speed",0.0))
 	var speed:=_smooth(old,distance/dt/norm,dt,FILTER)

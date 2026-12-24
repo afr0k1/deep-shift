@@ -99,3 +99,9 @@ stock trace. Updated only these stale expected timestamps; no route speed change
 The visible wake now begins behind the actual hull bounds with beam-dependent
 track spacing, thin broken foam trails and a restrained central wash. It uses
 the existing water material, so land and undiscovered tiles never gain foam.
+
+### M02: the physical construction rail
+
+Compared full-size frames at [4:10–4:12 of The Path to Power on Windows](https://www.twitch.tv/videos/868960299?t=0h4m10s). Two slim yellow rails border adjacent sides of the foundation near the octagonal pad; the floor and nearby workers remain visible. These frames establish the layout, not the sound or exact deployment duration.
+
+A miner's visible grip is now the origin of the installed rail. Its feet settle, then its beam extends along the edge; two placed sections leave the entry open. Small amber lenses mark the placed ends without lights or screen markers. A folded, carried section has unlit lenses. The hardware sound is original, generated for this interaction rather than transcribed from retail. Only an actual delivery triggers it. In M02 the existing compact mission line distinguishes installed rail count, carried pieces, paused dispatch and delivered building stock; it uses actual job data. No time, price, save schema, simulation dispatch or campaign map changed.

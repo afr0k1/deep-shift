@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original heavy, six-wheel mining rig. +Z travel; all pivots in model space.
 const Industrial = preload("res://game/visual/industrial_art.gd")
-const Miner = preload("res://game/assets/crew_miner.glb")
+const Miner = preload("res://game/visual/crew_renderer_model.gd")
 const X = Vector3.RIGHT
 const Y = Vector3.UP
 const Z = Vector3.BACK
