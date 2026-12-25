@@ -176,6 +176,8 @@ func pose_burst(node: Node3D,elapsed: float,camera: Vector3) -> bool:
 			cloud.rotation.z += float(puff.spin)*(1.+expand)
 		cloud.scale = Vector3(1.,.51+float(puff.rise)*.50,1.)*float(puff.spread)*(.46+expand*.82)
 		(cloud.material_override as ShaderMaterial).set_shader_parameter("density",a*.56)
+		# Freeze the actual dust noise too, not only its billboard transform.
+		(cloud.material_override as ShaderMaterial).set_shader_parameter("motion_time",maxf(0.,elapsed))
 	var glow := node.get_meta("glow") as OmniLight3D
 	var t := elapsed - IMPACT_TIME
 	glow.light_energy = .18*smoothstep(-.032,.067,t)*(1.-smoothstep(.10,.44,t))

@@ -10,6 +10,23 @@ func _test() -> void:
 	if DisplayServer.get_name() != "headless": root.size=Vector2i(1280,720)
 	var game = Game.instantiate()
 	root.add_child(game)
+	if "clock-read" in OS.get_cmdline_user_args():
+		await process_frame
+		game.menu.continue_requested.emit()
+		game.set_process(false);game._process(0.)
+		var snapshot:=ConfigFile.new();assert(snapshot.load("user://super-transit-test.cfg")==OK)
+		assert(game.current_id=="m24" and game.sim.elapsed_ticks==snapshot.get_value("proof","tick"))
+		var site:=Vector2i(3,9)
+		assert(game.sim.structures[site].powered)
+		var ring:Node3D=game.world.buildings[site].node.find_child("TransitRing",true,false)
+		assert(ring!=null and absf(angle_difference(ring.rotation.y,snapshot.get_value("proof","angle")))<.00001)
+		_act(game,"dig",site);game.hud.structure_power_requested.emit();game._process(0.)
+		assert(not game.sim.structures[site].powered and game.world.buildings[site].node.find_child("TransitRing",true,false)==null and not ring.is_visible_in_tree())
+		_act(game,"dig",site);game.hud.structure_power_requested.emit();game._process(0.)
+		ring=game.world.buildings[site].node.find_child("TransitRing",true,false)
+		assert(game.sim.structures[site].powered and ring!=null and absf(angle_difference(ring.rotation.y,snapshot.get_value("proof","angle")))<.00001)
+		print("SUPER_TRANSIT_COLD: powered angle restored exactly, dark ring absent, real repower at same clock")
+		quit();return
 	game.completed = Campaign.PLAYABLE.keys()
 	game.menu.mission_selected.emit("m24")
 	game.set_process(false)
@@ -49,13 +66,44 @@ func _test() -> void:
 	var pad: Node3D = game.world.buildings[super_pad].node
 	var band: Node3D = pad.find_child("TransitRing",true,false)
 	assert(band != null)
-	var angle: float = band.rotation.y
-	band._process(.20)
-	assert(band.rotation.y != angle)
-	angle = band.rotation.y
+	assert(not band.is_processing())
+	if "clock-write" in OS.get_cmdline_user_args():
+		var clock_samples:Array=[]
+		for recipe in [[.2,5],[1./30.,30],[.1,5]]:
+			if clock_samples.size()==2:
+				while game.speed<2.:game.hud.time_requested.emit("faster")
+			var angle:float=band.rotation.y
+			var clock:float=game.sim.elapsed_active_seconds()
+			var tick:int=game.sim.elapsed_ticks
+			for i in int(recipe[1]):game._process(float(recipe[0]))
+			var delta:float=angle_difference(angle,band.rotation.y)
+			var expected:float=(game.sim.elapsed_active_seconds()-clock)*.83/.8
+			assert(absf(delta-expected)<.00001)
+			clock_samples.append([game.sim.elapsed_ticks-tick,delta])
+		assert(clock_samples.all(func(row):return row[0]==24 and is_equal_approx(row[1],.83)),str(clock_samples))
+		while game.speed>1.:game.hud.time_requested.emit("slower")
+		var angle:float=band.rotation.y
+		var tick:int=game.sim.elapsed_ticks
+		game._open_pause_menu()
+		for i in 10:game._process(.1)
+		await create_timer(.15).timeout
+		assert(band.rotation.y==angle and game.sim.elapsed_ticks==tick)
+		game._close_pause_menu()
+		print("SUPER_TRANSIT_CLOCK: ",clock_samples," equal simulation-driven normal/2x, actual pause holds")
+		var snapshot:=ConfigFile.new()
+		snapshot.set_value("proof","tick",tick)
+		snapshot.set_value("proof","angle",angle)
+		assert(snapshot.save("user://super-transit-test.cfg")==OK)
+		var key:=InputEventKey.new();key.keycode=KEY_F5;key.pressed=true
+		game._unhandled_key_input(key)
+		print("SUPER_TRANSIT_WRITE: powered genuine checkpoint ",tick," ring ",angle)
+		quit();return
+	# Keep the original route's exact gameplay clock; dedicated clock-write
+	# verifies real motion at multiple speeds in an independent run.
+	var angle:float=band.rotation.y
 	game._open_pause_menu()
-	band._process(.40)
-	assert(band.rotation.y == angle)
+	game.world.render(game.sim,0.)
+	assert(band.rotation.y==angle)
 	game._close_pause_menu()
 	_act(game,"dig",super_pad)
 	game.hud.structure_power_requested.emit()

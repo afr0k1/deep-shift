@@ -8,18 +8,29 @@ const FOUNDATION_GRAIN := preload("res://game/visual/cave_stone.png")
 var _body := {}
 var _sensor := {}
 var _foundation: ShaderMaterial
-var paused := false
-
 class RadarDrive extends Node3D:
+	const HOME:=PI*.22
+	# The old authored .39 rad/real sec at normal 0.8 simulation pace.
+	const ANGULAR_PER_SIM_SECOND:=.39/.8
 	var active := false
-	var sweep := PI*.22
-	var host: RefCounted
-	func _ready() -> void:
-		set_process(active)
-	func _process(dt: float) -> void:
-		if active and not host.paused and is_visible_in_tree():
-			sweep = fmod(sweep+dt*.39,TAU)
-			rotation.y = sweep
+	var sweep := HOME
+	var _activity_materials:Array[StandardMaterial3D]=[]
+	var _activity_levels:Array[float]=[]
+	func capture_activity(item:MeshInstance3D,tag:String)->void:
+		for i in item.mesh.get_surface_count():
+			var source:=item.mesh.surface_get_material(i) as StandardMaterial3D
+			if source==null or source.resource_name!=tag or not source.emission_enabled:continue
+			var local:=source.duplicate() as StandardMaterial3D
+			item.set_surface_override_material(i,local)
+			_activity_materials.append(local);_activity_levels.append(local.emission_energy_multiplier)
+	func pose(seconds:float,site:Vector2i)->void:
+		# Clocked only from simulation. The dark idle model is intentionally
+		# at its authored home position. Never move a scanner/recorded contact.
+		sweep=fposmod(HOME+maxf(0.,seconds)*ANGULAR_PER_SIM_SECOND+TAU*posmod(site.x*19+site.y*37,23)/23.,TAU) if active else HOME
+		rotation.y=sweep
+		var phase:=.92+.08*sin(sweep*2.)
+		for i in _activity_materials.size():
+			_activity_materials[i].emission_energy_multiplier=_activity_levels[i]*phase
 
 func create(powered: bool, extended := false) -> Node3D:
 	var key := [powered,extended]
@@ -30,16 +41,19 @@ func create(powered: bool, extended := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "GeologicalCenter"
 	root.set_meta("pick_extents",Vector3(.85,1.30,.95))
-	root.add_child(_part("SurveyBase",_body[key]))
+	var body:=_part("SurveyBase",_body[key])
+	root.add_child(body)
 	var turntable := RadarDrive.new()
 	turntable.name = "RadarDrive"
 	turntable.active = powered
-	turntable.host = self
 	turntable.rotation.y = turntable.sweep
 	turntable.position = Vector3(0,.784,-.224)
 	root.add_child(turntable)
-	turntable.set_process(powered)
-	turntable.add_child(_part("ScanningDish",_sensor[powered]))
+	var dish:=_part("ScanningDish",_sensor[powered])
+	turntable.add_child(dish)
+	if powered:
+		turntable.capture_activity(dish,"SurveyLime")
+		turntable.capture_activity(body,"LampLime")
 	return root
 
 func _part(label_text: String, mesh: Mesh) -> MeshInstance3D:

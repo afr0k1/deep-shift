@@ -12,6 +12,7 @@ var _pupil := StandardMaterial3D.new()
 var _node_glow := StandardMaterial3D.new()
 var _light := SphereMesh.new()
 var _mesh: SurfaceTool
+var _last_pose_clock := -1.0
 
 func _init() -> void:
 	_gel.shader = SKIN
@@ -222,6 +223,10 @@ func slug(seed: int = 0) -> Node3D:
 	return model
 
 func pose(model: Node3D,time_sec: float,state: String = "idle") -> void:
+	if not is_equal_approx(time_sec,_last_pose_clock):
+		_last_pose_clock=time_sec
+		_gel.set_shader_parameter("sim_time",time_sec)
+		_charged.set_shader_parameter("sim_time",time_sec)
 	var offset := float(model.get_meta("phase",0.))
 	var walking := state in ["moving","move","walk","walking","chase","chasing","seeking"]
 	var draining := state in ["drain","draining","feeding","eat","eating","attack","attacking"]

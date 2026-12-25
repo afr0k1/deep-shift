@@ -11,6 +11,7 @@ func go():
 	assert(Campaign.entry("m22",g.completed).unlocked);await launch_row(21)
 	assert(g.current_id=="m22" and g.world.view_mode=="top");g.set_process(false);g._process(0.)
 	assert(g.sim.base==Lake.STORE and g._visible_field_goal()==g.sim.NONE)
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	var early:bool="scout" in OS.get_cmdline_user_args()
 	var initial_reveal:int=g.sim.revealed.size()
 	var initial_workers=g.sim.workers.duplicate(true)

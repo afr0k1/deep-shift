@@ -7,6 +7,7 @@ func go():
 	assert(Campaign.entry("m11",g.completed).unlocked,"An already-earned M11 unlock is required")
 	await launch_row(10)
 	assert(g.current_id=="m11" and g.world.view_mode=="top")
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	g.set_process(false);g._process(0.);assert(not g.sim.revealed.has(Campaign.WATER_LOT_FAR_DOCK) and not g.world.buildings.has(Campaign.WATER_LOT_FAR_DOCK));await shot("01-start")
 	var stock=[Vector2i(2,6), Vector2i(4,6), Vector2i(6,6), Vector2i(5,7), Vector2i(6,8), Vector2i(5,9), Vector2i(2,2), Vector2i(4,2), Vector2i(6,2), Vector2i(8,2), Vector2i(3,3), Vector2i(5,3), Vector2i(7,3), Vector2i(7,5), Vector2i(8,5)]
 	if OS.get_environment("DEEP_SHIFT_TEST_NEAR_SHORE")=="1":
@@ -35,6 +36,7 @@ func go():
 	assert(b.is_visible_in_tree() and not b.disabled)
 	input_click(b.get_global_rect().get_center());clock_until("sailor trained",func():return g.sim.workers.any(func(w):return w.get("sailor",false)),40.)
 	cell(dock,KEY_V);clock_until("boat recovery",func():return g.sim.water_rescued==1,70.)
+	assert(g.sim.workers.back().belt_level==0 and g.sim.workers.back().tools==["drill"])
 	await shot("03-rescued")
 	if OS.get_environment("DEEP_SHIFT_TEST_MANUAL_SHORE")=="1":
 		var safe_pointer=InputEventMouseMotion.new();safe_pointer.position=Vector2(400,220);root.push_input(safe_pointer,true)

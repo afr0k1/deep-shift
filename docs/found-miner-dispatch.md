@@ -1,0 +1,11 @@
+# Found-miner dispatch notice
+Reference: the Windows PC [LEGO Rock Raiders manual, Message Panel, p. 52](https://www.bestoldgames.net/download/games/lego-rock-raiders/lego-rock-raiders-win-manual.pdf#page=52) describes a lost Rock Raider found message, a count, and Go To / Remove functions. This is a comparable dispatch interaction, not a reconstruction of exact retail timing or artwork.
+
+The rescue event comes from the actual simulation: a stranded worker joins the crew when reached on land; a water rescue posts only after successful delivery to the docks (not merely boarding). The main scene drains events after its ordinary fog update, never reveals hidden cells, and keeps the existing evacuation notice separate. The compact radio badge counts the unread notices; the panel identifies the latest location, allows camera focus and dismissal, and can cycle between categories when both exist. Pause or another modal prevents action. Notices are transient, as before: saved actual crew and objectives restore but old notices do not replay. Existing mission victory, timing, resources, audio, and rescue mechanics are unchanged.
+
+Verification (Godot 4.8 headless actual frontend and inputs, not raster output):
+- M08 two actual shelter rescues accumulate and focus the latest, without changing fog, time, selection, inventory or crew; pause rejects the action; F5 / cold Continue restores the crew without replay; third shelter still completes 3/3. Twelve actual found-notice layouts and twelve isolated combined HUD layouts.
+- M11 actual trained sailor and dock route: a passenger delivered to docks creates one notice, Go To focuses dock without changing stock or fog, and cold Continue does not replay; 15/15 victory. Old far-dock save recovery remains valid. Near-only route wins unchanged.
+- M05 ordinary evacuation radio, M07 dry search / cold saved discovery, M08 supported route, M19 both real ferry and no-ferry routes.
+- 33/33 internal mission scenarios, 48/48 archived saves, 18 existing responsive HUD layouts.
+- Combined categories were exercised as isolated HUD layouts; simultaneous real evacuation and discovery were not present in tested levels. No raster image, PCM measurement or native Windows run was available.

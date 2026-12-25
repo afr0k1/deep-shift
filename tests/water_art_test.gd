@@ -72,7 +72,9 @@ func _test() -> void:
 		assert(material.get_shader_parameter("wake_ship") == q)
 		assert(material.get_shader_parameter("wake_geometry") == game.world._wake_geometry and game.world._wake_geometry.x>=.50)
 	for i in 80:
-		game.world.render(game.sim)
+		# Disabled Node processing has no reliable implicit delta on the
+		# headless host. Model a real 60 Hz render interval for coast-down.
+		game.world.render(game.sim,1./60.)
 	assert(is_zero_approx(game.world._wake_strength), "stopped boat's wake must disappear")
 	for material in game.world._water_materials.values():
 		assert(is_zero_approx(float(material.get_shader_parameter("wake_strength"))))

@@ -35,6 +35,7 @@ var _continue_available := false
 var _continue_caption := ""
 var _continue_button: Button
 var _checkpoint_label: Label
+var _carrier_practice_resume := false
 var _advanced_practice_resume := false
 var _laser_practice_resume := false
 var _belt_practice_resume := false
@@ -81,7 +82,7 @@ func show_campaign(missions: Array, completed: Array, checkpoints: Array = [], r
 	else:
 		_home()
 
-func set_advanced_practice_resume(available: bool, laser_available := false, belt_available := false, crusher_available := false, power_available := false, reserve_available := false, relay_available := false, slug_available := false) -> void:
+func set_advanced_practice_resume(available: bool, laser_available := false, belt_available := false, crusher_available := false, power_available := false, reserve_available := false, relay_available := false, slug_available := false, carrier_available := false) -> void:
 	_advanced_practice_resume = available
 	_laser_practice_resume = laser_available
 	_belt_practice_resume = belt_available
@@ -90,6 +91,7 @@ func set_advanced_practice_resume(available: bool, laser_available := false, bel
 	_power_reserve_practice_resume = reserve_available
 	_relay_practice_resume = relay_available
 	_slug_practice_resume = slug_available
+	_carrier_practice_resume = carrier_available
 
 func set_continue_available(enabled: bool, caption: String = "") -> void:
 	_continue_available = enabled
@@ -356,7 +358,7 @@ func _detail(m: Dictionary, index: int) -> void:
 		var unlocks: Array = m.unlock_titles
 		var names := " / ".join(PackedStringArray(unlocks))
 		briefing = ("Чтобы открыть, пройдите: " if unlocks.size() == 1 else "Достаточно пройти одну из миссий: ") + names
-	var has_practice: bool = m.id in ["t02","t03","t06","t07","t08"]
+	var has_practice: bool = m.id in ["t02","t03","t04","t06","t07","t08"]
 	if m.id == "t02":
 		briefing = "Возьмите бур, лопату и молоток. Пробурите отмеченную стену и доставьте кристалл. Расчистка завала и укрепление стены необязательны."
 	elif m.id == "t06":
@@ -370,6 +372,8 @@ func _detail(m: Dictionary, index: int) -> void:
 	elif m.id == "t03":
 		_practice_row(panel, MissionCatalog.POWER_PRACTICE_ID, "Практика: электростанция", "Продолжить практику", "Заново", _power_practice_resume, 306)
 		_practice_row(panel, MissionCatalog.POWER_RESERVE_PRACTICE_ID, "Практика: запас кристаллов", "Продолжить запас", "Сначала", _power_reserve_practice_resume, 347)
+	elif m.id == "t04":
+		_practice_row(panel, MissionCatalog.CARRIER_PRACTICE_ID, "Практика: грузовой паром", "Продолжить паром", "Заново", _carrier_practice_resume, 337)
 	elif m.id == "t06":
 		_practice_row(panel, ADVANCED_PRACTICE_ID, "Практика: супертелепорт", "Продолжить практику", "Заново", _advanced_practice_resume, 306)
 		_practice_row(panel, LASER_PRACTICE_ID, "Практика: горный лазер", "Продолжить лазер", "Сначала", _laser_practice_resume, 347)
@@ -402,7 +406,7 @@ func _detail(m: Dictionary, index: int) -> void:
 
 	# File actions and practice launches stay in place. The body uses the space
 	# actually needed by the title/goal and paginates only if it still overflows.
-	var limit := 331 if m.id in ["t02","t08"] else (300 if has_practice else 384)
+	var limit := 331 if m.id in ["t02","t04","t08"] else (300 if has_practice else 384)
 	_layout_brief(panel,title,goal_label,limit)
 
 func _required_text_height(label:Label) -> float:

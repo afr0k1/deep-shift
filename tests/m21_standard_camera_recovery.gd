@@ -6,6 +6,7 @@ func go():
  g=Game.instantiate();root.add_child(g);await process_frame
  assert(Campaign.entry("m21",g.completed).unlocked);await launch_row(20);g.set_process(false);g._process(0.)
  assert(g.current_id=="m21" and g.hud._oxygen.text.contains("↓"))
+ assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
  assert("Расчистите" in g.hud._objective.text)
  var ore:int=g.sim.ore
  cell(GAP,KEY_2);assert(not g.sim.roads.has(GAP) and g.sim.ore==ore)
@@ -24,7 +25,11 @@ func go():
  var state=[g.sim.oxygen_remaining,g.sim.elapsed_ticks,g.sim.crystals,g.sim.ore]
  for i in 300:g._process(1./30.)
  assert(state==[g.sim.oxygen_remaining,g.sim.elapsed_ticks,g.sim.crystals,g.sim.ore]);key(KEY_ESCAPE)
- cell(GAP,KEY_1);clock_until("rubble cleared",func():return g.sim.cells[GAP]=="floor",30.)
+ cell(GAP,KEY_1)
+ clock_until("actual depot shovel before clear",func():return g.sim.workers.any(func(w):return w.state=="fetching_tool" and w.get("tool_pending")=="shovel"),15.)
+ assert(g.sim.rubble_depth[GAP]==2 and g.sim.oxygen_rate()<0.)
+ clock_until("rubble cleared",func():return g.sim.cells[GAP]=="floor",30.)
+ assert(g.sim.workers.filter(func(w):return w.tools.has("shovel")).size()==1)
  assert("Проложите" in g.hud._objective.text)
  cell(GAP,KEY_2)
  assert(g.sim.roads.get(GAP,false) and g.sim.oxygen_rate()>0)
@@ -48,7 +53,9 @@ func go():
    if g.sim.cells[c]=="crystal" and c not in g.sim.queued and g.sim._route(g.sim.base,c,true)!=null:
     available.append(c)
   available.sort_custom(func(a,b):return a.distance_squared_to(g.sim.base)<b.distance_squared_to(g.sim.base))
-  for c in available.slice(0,maxi(0,8-g.sim.queued.size())):point(c)
+  for c in available:
+   if g.sim.queued.size()>=8:break
+   point(c,false)
   for t in 150:
    if g.sim.finished or g.sim.failed:break
    g._process(1./30.);frame+=1
@@ -60,7 +67,7 @@ func go():
  await shot("03-stock")
  g._show_menu();g.queue_free();await process_frame;await process_frame
  quit()
-func point(c:Vector2i):
+func point(c:Vector2i,required:bool=true):
  for i in 95:
   var p=g.world.cam.unproject_position(Vector3(c.x,.5,c.y))
   if Rect2(330,120,570,360).has_point(p):break
@@ -69,4 +76,13 @@ func point(c:Vector2i):
   elif p.y<120:key(KEY_UP)
   else:key(KEY_DOWN)
   g.world.render(g.sim,0.)
- cell(c,KEY_1)
+ # An exposed choice is not always pickable at this particular camera
+ # angle. Use another ordinary surveyed crystal rather than synthesize
+ # a hidden click; required gates must still be found.
+ for orbit in 12:
+  if screen_cell(c).is_finite():
+   cell(c,KEY_1);return
+  key(KEY_Q);g.world.render(g.sim,0.)
+ if required:
+  push_error("No visible required gate "+str(c));quit(1)
+ else:print("M21_SKIP_OCCLUDED_OPTIONAL ",c)

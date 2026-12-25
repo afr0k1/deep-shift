@@ -16,6 +16,13 @@ func _test() -> void:
 	var game := Game.instantiate()
 	root.add_child(game)
 	await process_frame
+	if "fx-read" in OS.get_cmdline_user_args():
+		await _choose(game,true);game.set_process(false);game._process(0.)
+		var prior=game.sim.monsters[0].cell
+		assert(game.current_id==ID and game.sim.monsters[0].has("sonic_retreat") and not game.world.has_node("SlugRepellentWave") and game.world._field_impulses.is_empty())
+		assert(_to(game,func():return game.sim.finished,3.) and game.sim.monsters[0].cell!=prior and game.sim.monsters_repelled==1)
+		print("SONIC_WAVE_COLD_OK: physically repelled slug resumes route and victory; no repeated effect")
+		quit();return
 	await _choose(game, false)
 	game.set_process(false)
 	var sim = game.sim
@@ -43,6 +50,31 @@ func _test() -> void:
 	var before: Vector2i = sim.monsters[0].cell
 	assert(before != sim.monsters[0].den, "the wave should catch the slug in the corridor")
 	assert(not sim.finished and game.world.has_node("SlugRepellentWave"))
+	if "fx-clock" in OS.get_cmdline_user_args():
+		var wave:MeshInstance3D=game.world.get_node("SlugRepellentWave")
+		assert(game.world._field_impulses.size()==1)
+		var entry:Dictionary=game.world._field_impulses[0]
+		var start:float=entry.start;var alpha:float=entry.alpha
+		var tick:int=sim.elapsed_ticks
+		sim.advance(4./30.);game._process(0.)
+		assert(sim.elapsed_ticks==tick+4 and is_instance_valid(wave))
+		var phase:float=(sim.elapsed_active_seconds()-start)/(13./30.)
+		assert(absf(wave.scale.x-lerpf(1.,5.5,phase))<.00001 and absf(wave.scale.z-wave.scale.x)<.00001 and absf(wave.material_override.albedo_color.a-alpha*(1.-phase))<.00001)
+		var size:=wave.scale;var opacity:float=wave.material_override.albedo_color.a
+		game._open_pause_menu()
+		await create_timer(.12).timeout;await process_frame
+		game._process(0.)
+		assert(is_instance_valid(wave) and wave.scale==size and wave.material_override.albedo_color.a==opacity and sim.elapsed_ticks==tick+4)
+		game._close_pause_menu()
+		game.hud.save_requested.emit();assert(Save.read_slot(Slot).state.monsters[0].has("sonic_retreat"))
+		while game.speed<2.:game.hud.time_requested.emit("faster")
+		for i in 20:
+			if sim.elapsed_active_seconds()>=start+13./30.-.000001 or sim.finished:break
+			game._process(1./60.)
+		assert(not game.world.has_node("SlugRepellentWave") and game.world._field_impulses.is_empty())
+		assert(_to(game,func():return sim.finished,3.) and sim.monsters[0].cell!=before and sim.monsters_repelled==1)
+		print("SONIC_WAVE_CLOCK_OK: real device, phase ",phase,", scale ",size,", alpha ",opacity,", frozen on Pause, actual retreat/victory")
+		quit();return
 	sim.advance(.22)
 	game._process(0.0)
 	await _capture()

@@ -38,10 +38,13 @@ func _initialize() -> void:
 		sim.revealed[tile] = true
 	assert(not sim.request_crusher_beam(0,Vector2i(3,1)) and not sim.request_crusher_beam(0,Vector2i(6,2)))
 	assert(sim.request_crusher_beam(0,first) and sim.crystals == 0 and sim.workers[0].crusher_pulses == 1)
+	assert(sim.discharged_crystals==0)
 	assert(Save.write_slot("m-cutter",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
 	assert(sim.request_crusher_beam(0,second) and sim.workers[0].crusher_pulses == 0)
 	assert(not sim.request_crusher_beam(0,Vector2i(5,2)) and sim.cells[Vector2i(5,2)] == "wall")
 	assert(sim.crystals == 0 and sim.blast_count == 0)
+	assert(sim.discharged_crystals==1)
+	assert(Save.write_slot("m-cutter",sim,file)==OK and Save.restore(sim,Save.read_slot(file)) and sim.discharged_crystals==1)
 	Save.delete_slot(file)
 	print("PASS: wheeled Small Mobile Cutter, trained paid boarding, no drill, two pulses per crystal and live save")
 	quit()

@@ -3,6 +3,8 @@ extends SceneTree
 const Game := preload("res://game/main.tscn")
 const Campaign := preload("res://missions/campaign.gd")
 const Save := preload("res://game/mission_save.gd")
+var _cold_min:=INF
+var _cold_peak:=0
 
 func _initialize() -> void:
 	call_deferred("_test")
@@ -10,6 +12,35 @@ func _initialize() -> void:
 func _test() -> void:
 	var game = Game.instantiate()
 	root.add_child(game)
+	var args:=OS.get_cmdline_user_args()
+	if "cold-read" in args:
+		await process_frame;game.set_process(false)
+		var button:Button=game.menu._continue_button
+		assert(button.is_visible_in_tree() and not button.disabled)
+		var motion:=InputEventMouseMotion.new();motion.position=button.get_global_rect().get_center();root.push_input(motion,true)
+		for down in [true,false]:
+			var e:=InputEventMouseButton.new();e.position=motion.position;e.button_index=MOUSE_BUTTON_LEFT;e.pressed=down;root.push_input(e,true)
+		await process_frame;game.set_process(false)
+		var center:=Vector2i(3,7)
+		assert(game.current_id=="m18" and game.sim.construction_sites.has(center))
+		var count:=_check_cold_spacing(game,center)
+		if count<0:return
+		assert(count>=2,"saved active construction encounter must contain actual workers")
+		var before:Dictionary=game.sim.construction_sites[center].duplicate(true)
+		var previous_ticks:int=game.sim.elapsed_ticks
+		game.world.animation_paused=true
+		var poses:Array=game.world.miners.map(func(m):return m.transform)
+		game.world.render(game.sim,0.)
+		assert(game.world.miners.map(func(m):return m.transform)==poses,"no pause drift in cold construction layout")
+		game.world.animation_paused=false
+		for frame in 1300:
+			game.sim.advance(1./30.);game._update_fog();game.world.render(game.sim,1./30.);game.construction.render(game.sim)
+			if game.sim.structures.get(center,{}).get("powered",false):break
+			if _check_cold_spacing(game,center)<0:return
+		assert(game.sim.structures.get(center,{}).get("powered",false) and not game.sim.construction_sites.has(center) and game.sim.elapsed_ticks>previous_ticks)
+		assert(not game.sim.workers.any(func(w):return w.supply_site==center),"construction delivered exactly once")
+		print("CREW_CONSTRUCTION_COLD_OK occupants=",count," peak=",_cold_peak," min=",_cold_min," actual delivered before=",before.delivered," then completed")
+		quit();return
 	game.completed = Campaign.PLAYABLE.keys()
 	game.menu.mission_selected.emit("m18")
 	game.set_process(false)
@@ -98,6 +129,13 @@ func _test() -> void:
 				smallest_spacing=minf(smallest_spacing,separation)
 				assert(separation>=.35,"workers sharing a simulation cell must have distinct physical poses")
 				made_room=true
+		var centered:=_check_cold_spacing(game,center)
+		if centered<0:return
+		if "cold-write" in args and centered>=2 and game.sim.workers.any(func(w):return w.cell==center and w.state=="idle") and game.sim.workers.any(func(w):return w.cell==center and w.state=="supply_deliver" and w.path.is_empty() and not w.cargo.is_empty()):
+			game.hud.save_requested.emit()
+			assert(Save.read_slot().state.construction_sites.has(center))
+			print("CREW_CONSTRUCTION_ENCOUNTER_SAVED occupants=",centered," delivered=",game.sim.construction_sites[center].delivered)
+			quit();return
 		for slot in game.construction._settling.get(center,{}):
 			var record:Dictionary=game.construction._settling[center][slot]
 			if not record.hand:continue
@@ -115,9 +153,9 @@ func _test() -> void:
 				var target:=Vector3(center.x,.34,center.y)
 				game.world.cam.position=target+Vector3(1.7,2.1,2.0);game.world.cam.look_at(target);game.world.refresh_cutaway()
 				await process_frame;await RenderingServer.frame_post_draw
-				var args:=OS.get_cmdline_user_args()
-				if args.size()>0 and args[-1].ends_with(".png"):
-					assert(root.get_texture().get_image().save_png(args[-1])==OK)
+				var captures:=OS.get_cmdline_user_args()
+				if captures.size()>0 and captures[-1].ends_with(".png"):
+					assert(root.get_texture().get_image().save_png(captures[-1])==OK)
 		if game.sim.structures.get(center,{}).get("powered",false):break
 	assert(handoffs.has("stud") and handoffs.has("crystal"),"both actual cargo kinds used their real hand poses")
 	assert(made_room,"two real carriers reached the same construction cell")
@@ -132,6 +170,25 @@ func _test() -> void:
 	assert(game.world.buildings[center].node.has_node("SurveyFoundation"))
 	print("GEOLOGY_BLOCK_CONSTRUCTION_OK: refine 3 blocks, reserve both cells, physical delivery, validated save, cancel via apron, rebuild and scan")
 	quit(0)
+
+func _check_cold_spacing(game,center:Vector2i)->int:
+	var occupants:Array=[]
+	for i in game.sim.workers.size():
+		var w:Dictionary=game.sim.workers[i]
+		if w.vehicle.is_empty() and w.cell==center and Vector2(w.pos).distance_to(Vector2(center))<.10:
+			if w.state=="idle" or w.supply_site==center:occupants.append(i)
+	_cold_peak=maxi(_cold_peak,occupants.size())
+	for i in occupants.size():
+		var a:Node3D=game.world.miners[occupants[i]]
+		if a.has_meta("depot_berth"):
+			push_error("construction at its own center must not retain depot pose");quit(1);return -1
+		for j in range(i+1,occupants.size()):
+			var b:Node3D=game.world.miners[occupants[j]]
+			var separation:=Vector2(a.position.x-b.position.x,a.position.z-b.position.z).length()
+			_cold_min=minf(_cold_min,separation)
+			if separation<.35:
+				push_error("actual adjacent site crew cold spacing %s, %s"%[occupants,separation]);quit(1);return -1
+	return occupants.size()
 
 func _act(game, command: String, cell: Vector2i) -> void:
 	game.hud.select_mode(command)

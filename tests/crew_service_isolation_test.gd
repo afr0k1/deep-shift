@@ -50,4 +50,33 @@ func _initialize():
 	var damaged=fresh.profile();damaged.roster["unexpected"]=-1
 	var clean=Crew.new();clean.load_profile(damaged);assert(clean.roster.is_empty() and clean.owner=="")
 	print("CREW_ISOLATION_OK 6 earned roles; stable priority/IDs, first & second arrivals, shield loss vs voluntary rescue, no old-slot resurrection or profile crossover; starter/practice ignored")
+	# The capacity level is numeric, unlike the independent role bits.
+	var belt=Crew.new();belt.begin("m03")
+	var learner:Dictionary={"state":"idle","belt_level":2,"driver":true}
+	assert(belt.taught_belt(0,1))
+	assert(not belt.taught_belt(0,2) and not belt.taught(0,"driver"))
+	assert(belt.earned[0]==129 and Crew.belt_level(belt.earned[0])==2)
+	var belt_slot:Dictionary=belt.checkpoint()
+	assert(Crew.valid_checkpoint(belt_slot,[learner]))
+	assert(not Crew.valid_checkpoint(belt_slot,[{"state":"idle","belt_level":1,"driver":true}]))
+	assert(belt.settle([learner]) and belt.roster["m03:0"]==129)
+	var returned=Crew.new();returned.load_profile(belt.profile());returned.begin("m05")
+	var legacy:Dictionary={"state":"idle"}
+	assert(returned.dispatch(0,legacy)=="m03:0" and legacy.driver and not legacy.has("belt_level"))
+	assert(not returned.settle([legacy]) and returned.roster["m03:0"]==129)
+	returned.begin("m04")
+	var actual:Dictionary={"state":"idle","belt_level":0}
+	assert(returned.dispatch(0,actual)=="m03:0" and actual.driver and actual.belt_level==2)
+	actual.belt_level=3
+	returned.taught_belt(0,3)
+	assert(returned.settle([actual]) and returned.roster["m03:0"]==193)
+	returned.begin("t11")
+	assert(not returned.taught_belt(0,2) and returned.checkpoint().is_empty())
+	var only=Crew.new();only.begin("m01");only.taught_belt(0,1)
+	assert(only.settle([{"state":"idle","belt_level":1}]))
+	only.begin("m09");assert(only.dispatch(0,{"state":"idle"})=="")
+	only.begin("m02")
+	var future:Dictionary={"state":"idle","belt_level":0}
+	assert(only.dispatch(0,future)=="m01:0" and future.belt_level==1)
+	print("CREW_BELT_COMPATIBILITY_OK numeric max merge, preserved old role bits, no belt injected into legacy worker, practice ignored")
 	quit()

@@ -26,6 +26,7 @@ func go():
 	g=Game.instantiate();root.add_child(g);await process_frame
 	assert(Campaign.entry("m10",g.completed).unlocked and not g.completed.is_empty())
 	await launch_row(9);assert(g.current_id=="m10");g.set_process(false);g._process(0.)
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	var store:Vector2i=g.sim.base
 	click_tile(Vector2i(4,9),KEY_2);assert(g.sim.ore==0 and g.sim.roads.has(Vector2i(4,9)))
 	for c in [Vector2i(8,7),Vector2i(13,8),Vector2i(17,5)]:

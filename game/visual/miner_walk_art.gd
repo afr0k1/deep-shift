@@ -13,15 +13,16 @@ const SOLE_Y := -.220
 const HEEL_Z := -.072
 const TOE_Z := .112
 
-func _hip(suit: Node3D, update: bool, travel: float, dt: float) -> Vector2:
+func _hip(suit: Node3D, update: bool, travel: float, dt: float, trusted_route:bool) -> Vector2:
 	var phase := float(suit.get_meta("walk_phase",0.0))
 	var weight := float(suit.get_meta("walk_weight",0.0))
 	var since_step := float(suit.get_meta("since_walk_step",1.0))
 	var contact := 0
+	var contacts:Array[float]=[]
 	if not update:
 		weight = 0.0
 		since_step = 1.0
-	elif travel > MIN_TRAVEL and travel < .55:
+	elif travel > MIN_TRAVEL and (trusted_route or travel < .55):
 		# Cosine is the actual boot lift below. Its alternating falling
 		# zero crossings are heel contacts. Compare before wrapping.
 		var ahead := phase+travel*RADIANS_PER_TILE
@@ -29,6 +30,11 @@ func _hip(suit: Node3D, update: bool, travel: float, dt: float) -> Vector2:
 		var next_plant := floori((ahead-PI*.5)/PI)
 		if next_plant > last_plant:
 			contact = 1 if next_plant % 2 == 0 else -1
+			# Actual fixed-step route distance can span several heel
+			# plants at a slow render rate. Their offsets preserve the
+			# physical path instead of discarding all large samples.
+			for plant in range(last_plant+1,next_plant+1):
+				contacts.append(clampf((PI*.5+plant*PI-phase)/RADIANS_PER_TILE,0.,travel))
 		phase = fposmod(ahead,TAU)
 		since_step = 0.0
 	else:
@@ -45,10 +51,11 @@ func _hip(suit: Node3D, update: bool, travel: float, dt: float) -> Vector2:
 	# The crossing already requires on-foot displacement and excludes warps.
 	# Visual ease-in depends on draw rate, so it cannot veto a real heel strike.
 	suit.set_meta("walk_contact",contact)
+	suit.set_meta("walk_contact_offsets",contacts)
 	return Vector2(phase,weight)
 
-func pose(suit: Node3D, travel: float, dt: float, on_foot: bool) -> float:
-	var stance := _hip(suit,on_foot,travel,dt)
+func pose(suit: Node3D, travel: float, dt: float, on_foot: bool, trusted_route:=false) -> float:
+	var stance := _hip(suit,on_foot,travel,dt,trusted_route)
 	var cycle := sin(stance.x)
 	# A planted hinge must travel towards the rear of the miner, not with
 	# the miner. Ease briefly around contact, but keep sole travel close to
@@ -89,6 +96,12 @@ func pose(suit: Node3D, travel: float, dt: float, on_foot: bool) -> float:
 	if weight > 0.0 and is_finite(floor_edge):
 		suit.position.y = maxf(suit.position.y,.002 - floor_edge)
 	return -cycle*weight
+
+func take_contact_offsets(suit:Node3D)->Array[float]:
+	var offsets:Array[float]=[]
+	offsets.assign(suit.get_meta("walk_contact_offsets",[]))
+	suit.remove_meta("walk_contact_offsets")
+	return offsets
 
 ## Consume the actual posed heel/toe position exactly once per render.
 func take_contact(suit: Node3D) -> Vector3:

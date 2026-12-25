@@ -4,6 +4,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 varying vec3 form;
 uniform sampler2D relief : repeat_enable, filter_linear_mipmap;
 uniform float draining : hint_range(0.0, 1.0) = 0.0;
+uniform float sim_time = 0.0;
 
 void vertex() {
 	form = VERTEX;
@@ -22,5 +23,5 @@ void fragment() {
 	ALBEDO += vec3(.10,.065,.19)*fres;
 	ROUGHNESS = .25+.16*pigment+.16*ridge;
 	SPECULAR = .54;
-	EMISSION = vec3(.12,.06,.22)*fres*.45 + vec3(.55,.20,.82)*draining*(.54+.46*sin(TIME*13.4-16.*v.z))*COLOR.a;
+	EMISSION = vec3(.12,.06,.22)*fres*.45 + vec3(.55,.20,.82)*draining*(.54+.46*sin(sim_time*13.4-16.*v.z))*COLOR.a;
 }

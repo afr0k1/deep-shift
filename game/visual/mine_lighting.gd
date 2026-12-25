@@ -12,6 +12,7 @@ var _quality := "medium"
 var _max_spill := 8
 var _max_lava := 3
 var _local_pools := false
+var _cave_light_scale:=1.0
 var _max_impact := 2
 var _max_personal := 2
 
@@ -67,10 +68,20 @@ func setup(camera: Camera3D) -> void:
 func set_local_pools(on: bool) -> void:
 	_local_pools = on
 	_env.ambient_light_color = Color("#99afba") if on else Color("#a5bac1")
-	_env.ambient_light_energy = .275 if on else .39
-	_key.light_energy = .52 if on else .78
+	_apply_cave_fill()
 	_terrain_revision = -1
 	_signatures = [null]
+
+# Authored local pools, damage, resource and operation lamps remain unchanged.
+# Compatibility and Forward+ use the same scene-light controls; no extra
+# screen pass or adjustment shader and no change to concealed terrain.
+func set_cave_light(percent:int)->void:
+	_cave_light_scale=clampf(float(percent)/100.,.70,1.30)
+	_apply_cave_fill()
+
+func _apply_cave_fill()->void:
+	_env.ambient_light_energy=(.275 if _local_pools else .39)*_cave_light_scale
+	_key.light_energy=(.52 if _local_pools else .78)*_cave_light_scale
 
 func set_quality(quality: String) -> void:
 	var preset := quality if quality in ["low","medium","high"] else "medium"

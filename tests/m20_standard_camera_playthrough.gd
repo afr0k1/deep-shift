@@ -6,6 +6,7 @@ func go():
  await launch_row(19)
  assert(g.current_id=="m20" and g.world.view_mode=="top")
  g.set_process(false);g._process(.01)
+ assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
  print("START camera ",g.world.cam.global_position," worker ",g.sim.workers[0].cell," goal ",g.sim.hq_cell)
  await shot("01-start")
  if not select_worker(true):return

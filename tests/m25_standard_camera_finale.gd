@@ -11,6 +11,7 @@ func go():
  g=Game.instantiate();root.add_child(g);await process_frame
  assert(Campaign.entry("m25",g.completed).unlocked);await launch_row(24)
  assert(g.current_id=="m25" and g.world.view_mode=="top");g.set_process(false);g._process(0.)
+ assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
  starting_marks=g.completed.count("m25")
  if "--first" in OS.get_cmdline_user_args():assert(starting_marks==0,"Use legitimately earned, not-yet-played M25 progress.")
  var saw49:=false

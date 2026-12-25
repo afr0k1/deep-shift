@@ -13,6 +13,7 @@ const TALL_ROCK = ["dirt","wall","hard","hard_rock","solid","solid_rock"]
 var _rng := RandomNumberGenerator.new()
 var _cache := {}
 var _materials := {}
+var _liquid_clock := -1.0
 var _pick_heights := {}
 var _points := PackedVector3Array()
 var _normals := PackedVector3Array()
@@ -38,6 +39,7 @@ func _surface(m: ArrayMesh, style: int):
 		mat.shader = POWER_DECK if style == 12 else ROOM_RELIEF if style >= 7 else RELIEF
 		mat.set_shader_parameter("strata", STRATA)
 		mat.set_shader_parameter("style", style)
+		if style in [2,3]:mat.set_shader_parameter("sim_time",_liquid_clock)
 		_materials[style] = mat
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -49,6 +51,12 @@ func _surface(m: ArrayMesh, style: int):
 	_points = PackedVector3Array()
 	_normals = PackedVector3Array()
 	_colors = PackedColorArray()
+
+func set_liquid_clock(clock:float)->void:
+	if is_equal_approx(clock,_liquid_clock):return
+	_liquid_clock=clock
+	for style in [2,3]:
+		if _materials.has(style):_materials[style].set_shader_parameter("sim_time",clock)
 
 func _tri(a: Vector3,b: Vector3,c: Vector3, color: Color):
 	var n := (c-a).cross(b-a).normalized()

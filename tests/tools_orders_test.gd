@@ -44,6 +44,7 @@ func _initialize() -> void:
 	assert(s.workers[0].tools == ["drill"] and s.cells[wall] == "floor")
 	var next_wall := Vector2i(3,1)
 	s.revealed[wall] = true
+	s.revealed[next_wall] = true # The explicit brace order must target surveyed rock.
 	s.request_tool(0,"hammer")
 	s.advance(3.0)
 	s.action_at(next_wall,"reinforce")

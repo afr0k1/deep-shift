@@ -1,6 +1,7 @@
 extends RefCounted
 
 const DATA := {
+	"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 	"objective": "Накопите на складе 35 кристаллов, пока есть воздух. Найдите сухие обходы воды и лавы.",
 	"goal": 35, "stored_crystal_goal": true, "collect_piles": true, "oxygen_seconds": 180.0, "fog": true,
 	"docks_footprint_enabled": true, "ore": 14, "crystals": 4, "erosion_seconds": 6.0, "erosion_road_bonus": 4.0,

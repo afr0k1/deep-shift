@@ -64,7 +64,7 @@ func go():
 	_click(button);refresh()
 	assert(g.world._crew_vitals.is_empty() and not button.button_pressed)
 	g.menu.mission_selected.emit("m02")
-	assert(not button.visible)
+	assert(button.visible and not g.world.crew_vitals_enabled and g.world._crew_vitals.is_empty())
 	print("CREW_VITALS_OK green and red from real wall fall, fog and first-person guards, off on Continue, actual food drain and meal, real HUD toggle")
 	quit()
 

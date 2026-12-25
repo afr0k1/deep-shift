@@ -1,0 +1,9 @@
+# Physical pedestrian stride contacts at low display rates
+
+The prior walk art filtered out any render-to-render movement over .55 cells, a useful guard against teleporting/reset poses but also a source of missed walking gait and foot cues at low display rates. The actual simulated pedestrian route now emits contacts only for genuine fixed-step movement. The view consumes those physical segments exactly once per redraw, preserves the existing phase cycle and actual final sole contact, and resolves preceding contacts along the real path. Existing surface-specific cue selection, camera visibility, locomotion speed, stage rules and sound recordings remain unchanged. Pausing, loading, boarding, stowing or teleporting never manufacture a route contact. No original-game sound is copied, no new audio is generated.
+
+## Verification
+- Actual M03 from the scenario menu, genuine surveyed order (2,2)→(4,7), 2x at sampled 2 Hz: identical 6.95019-cell accumulated chord, ten render movements over .55, maximum .65. Prior archived source emitted zero heel events; candidate 23. With real ESC, Save/menu/Continue mid-route: 22, no stale contact on paused redraw or reload.
+- Actual M01 ground and constructed road cues; actual M09 emitted 16 contacts while crossing frost and ice rubble. Existing art regression verifies alternating heel contacts and ground/road/rubble, with no idle, queue, pause, teleport, fog, mounted, or off-camera false events. Root alignment/slip test empty .155 and carrying .150; calibrated turn passes.
+- 33/33 internal mission playthroughs, 48/48 archived saves with genuine continued delivery, 36 vehicle rail cases, 18 responsive HUD cases, foot terrain route, motor motion regression.
+- Godot headless actual gameplay and event/pose inspection. No raster or PCM listening validation and no native Windows verification in this environment.

@@ -11,6 +11,13 @@ func _test() -> void:
 	root.add_child(game)
 	await process_frame
 	game.set_process(false)
+	if "fx-read" in OS.get_cmdline_user_args():
+		game.menu.continue_requested.emit();game.set_process(false);game._process(0.)
+		var index:int=game.sim.workers.find_custom(func(w):return w.vehicle=="small_laser_cutter")
+		assert(game.current_id=="m18" and index>=0 and game.sim.workers[index].crusher_pulses==1 and game.sim.cells[Vector2i(10,6)] in ["floor","rubble"])
+		assert(not game.world.has_node("CrusherMiningPulse") and game.world._field_impulses.is_empty())
+		print("MOBILE_PULSE_COLD_OK accepted physical wall and charge retained, no transient replay")
+		quit();return
 	game.completed = Campaign.PLAYABLE.keys()
 	game.menu.mission_selected.emit("m18")
 	var pad := Vector2i(1,8)
@@ -56,6 +63,32 @@ func _test() -> void:
 	_action(game,"crusher_beam",wall)
 	assert(game.sim.cells[wall] in ["floor","rubble"] and game.sim.workers[index].crusher_pulses == 1
 		and game.sim.crystals == supply - 4 and game.world.has_node("CrusherMiningPulse"))
+	if "fx-clock" in OS.get_cmdline_user_args():
+		var pulse:Node3D=game.world.get_node("CrusherMiningPulse")
+		var len:float=pulse.scale.z;var center:Vector3=pulse.position
+		var beam_start:Vector3=game.world.to_local(rig.find_child("BeamOrigin",true,false).global_position)
+		var target:=Vector3(wall.x,.53,wall.y)
+		assert(absf(len-beam_start.distance_to(target))<.00001 and absf(pulse.scale.x-.048)<.00001)
+		assert(center.is_equal_approx((beam_start+target)*.5))
+		var tick:int=game.sim.elapsed_ticks
+		game.sim.advance(2./30.);game._process(0.)
+		assert(game.sim.elapsed_ticks==tick+2 and absf(pulse.scale.x-.025)<.00001 and absf(pulse.scale.y-.025)<.00001 and absf(pulse.scale.z-len)<.00001)
+		var shape:=pulse.transform
+		game._open_pause_menu()
+		await process_frame
+		await create_timer(.11).timeout
+		await process_frame
+		game._process(0.)
+		assert(is_instance_valid(pulse) and pulse.transform.is_equal_approx(shape) and game.sim.elapsed_ticks==tick+2)
+		game._close_pause_menu()
+		game.hud.save_requested.emit()
+		while game.speed<2.:game.hud.time_requested.emit("faster")
+		for i in 12:
+			if game.sim.elapsed_ticks>=tick+4:break
+			game._process(1./60.)
+		assert(game.sim.elapsed_ticks==tick+4 and not game.world.has_node("CrusherMiningPulse") and game.world._field_impulses.is_empty())
+		print("MOBILE_PULSE_CLOCK_OK: genuine length ",len,", half width .025 after2 ticks, Pause fixed, 2x expiry4, actual cold save before expiry")
+		quit();return
 	game.hud.save_requested.emit()
 	game.hud.menu_requested.emit()
 	game.menu.continue_requested.emit()

@@ -29,6 +29,9 @@ func go():
 	g.world.tile_pressed.emit(STATION)
 	assert(g.sim.structures[STATION].powered and g.sim.structures[STATION].support_facing==Vector2i.DOWN)
 	assert(Vector2i(g.sim.ore,g.sim.crystals)==stock-Vector2i(15,3))
+	assert(g.sim.field_building_return() and g.sim.building_return_value(STATION)==Vector2i(15,3))
+	var invalid:Dictionary=Save.capture("m16",g.sim);invalid.state.structures[STATION].building_paid=Vector2i(2,1)
+	assert(Save._prepare(invalid).is_empty())
 	assert(g.sim._is_pad_approach(PATH) and g.sim.support_service_facing(STATION)==Vector2i.DOWN)
 	assert(g.sim._route(g.sim.base,STATION,false,false,false,true).has(PATH))
 	render();g.sim.advance(3.);g._update_fog();render()
@@ -50,6 +53,20 @@ func go():
 	assert(not g.sim.structures[STATION].powered and g.sim.support_service_facing(STATION)==Vector2i.DOWN)
 	assert(not g.sim.can_feed_worker(0))
 	print("FULL_SUPPORT_OK native HUD rotation and wrong-front denial, real 15/3 debit, fixed service path and Save/Continue")
+	for i in g.sim.workers.size():
+		if g.sim.workers[i].cell not in [STATION,PATH]:continue
+		assert(g.sim.workers[i].state=="idle")
+		g.hud.select_mode("dig");g.world.miner_pressed.emit(i);g.world.ground_command.emit(Vector2i(1,6))
+		assert(until(func():return g.sim.workers[i].state=="idle" and g.sim.workers[i].cell==Vector2i(1,6),10.))
+	act("dig",STATION);g._process(0.);await process_frame
+	assert(g.hud._return_action.visible and not g.hud._return_action.disabled,str(g.sim.building_return_error(STATION)))
+	var before:=Vector2i(g.sim.ore,g.sim.crystals)
+	g.hud.vehicle_return_requested.emit();await process_frame
+	assert(g._evacuation_dialog.visible and g._evacuation_dialog.dialog_text.contains("15 руды и 3"))
+	g._evacuation_dialog.get_ok_button().pressed.emit();await process_frame;await process_frame
+	assert(not g.sim.structures.has(STATION) and g.sim.piles[STATION]=={"ore":15,"crystal":3,"return_crystal":3} and Vector2i(g.sim.ore,g.sim.crystals)==before)
+	g.hud.save_requested.emit();assert(Save.read_slot().state.piles[STATION].ore==15)
+	print("M16_FULL_SUPPORT_RETURN_OK exact paid 15/3 from oriented facility, no compact-price receipt or instant stock")
 	quit()
 func act(mode:String,c:Vector2i):g.hud.select_mode(mode);g.world.tile_pressed.emit(c)
 func until(check:Callable,seconds:float)->bool:

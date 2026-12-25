@@ -14,21 +14,32 @@ func go():
 			input_click(g.hud._page_buttons.vehicles.get_global_rect().get_center());await process_frame
 			assert(g.hud._tool_page=="vehicles")
 			if not check_panel(dims,mode):return
-			for id in ["vehicle_empty_scout","vehicle_empty_digger","vehicle_empty_truck","vehicle_empty_tunnel","vehicle_empty_rider"]:
+			for id in ["vehicle_empty_scout","vehicle_empty_digger","vehicle_empty_truck","vehicle_empty_tunnel","vehicle_empty_rider","vehicle_empty_small_cutter"]:
 				assert(g.hud._tools[id][0].is_visible_in_tree() and not g.hud._tools[id][0].disabled)
 			assert(not g.hud._tools["vehicle"][0].visible and not g.hud._tools["vehicle_grinder"][0].visible)
 			input_click(g.hud._page_buttons.vehicles_heavy.get_global_rect().get_center());await process_frame
 			assert(g.hud._tool_page=="vehicles_heavy")
 			if not check_panel(dims,mode):return
-			assert(g.hud._tools["vehicle_empty_grinder"][0].visible and g.hud._tools["vehicle_empty_dozer"][0].visible and not g.hud._tools["vehicle_loader_dozer"][0].visible and not g.hud._tools["vehicle_grinder"][0].visible)
+			assert(g.hud._tools["vehicle_empty_large_cutter"][0].visible and not g.hud._tools["vehicle_large_laser_cutter"][0].visible and g.hud._tools["vehicle_empty_chrome"][0].visible and not g.hud._tools["vehicle_chrome_crusher"][0].visible and g.hud._tools["vehicle_empty_grinder"][0].visible and g.hud._tools["vehicle_empty_dozer"][0].visible and g.hud._tools["vehicle_empty_carrier"][0].visible and not g.hud._tools["vehicle_cargo_carrier"][0].visible and not g.hud._tools["vehicle_loader_dozer"][0].visible and not g.hud._tools["vehicle_grinder"][0].visible)
 			input_click(g.hud._tools["vehicle_empty_grinder"][0].get_global_rect().get_center());await process_frame
 			assert(g.mode=="vehicle_empty_grinder")
+			input_click(g.hud._tools["vehicle_empty_carrier"][0].get_global_rect().get_center());await process_frame
+			assert(g.mode=="vehicle_empty_carrier")
+			input_click(g.hud._tools["vehicle_empty_chrome"][0].get_global_rect().get_center());await process_frame
+			assert(g.mode=="vehicle_empty_chrome")
+			input_click(g.hud._tools["vehicle_empty_large_cutter"][0].get_global_rect().get_center());await process_frame
+			assert(g.mode=="vehicle_empty_large_cutter")
 			input_click(g.hud._page_buttons.vehicles.get_global_rect().get_center());await process_frame
 			assert(g.hud._tool_page=="vehicles")
 			input_click(g.hud._page_buttons.vehicles_quick.get_global_rect().get_center());await process_frame
 			assert(g.hud._tool_page=="vehicles_quick")
 			if not check_panel(dims,mode):return
-			for id in ["vehicle","vehicle_truck","vehicle_scout","vehicle_tunnel_scout","vehicle_loader_dozer","vehicle_grinder","vehicle_rider"]:
+			var columns:Dictionary={}
+			for entry in g.hud._tools.values():
+				if entry[0].visible:columns[entry[0].position.x]=true
+			if dims==Vector2i(800,480) and mode=="large":assert(columns.size()==2 and g.hud._rail.size.x==140.)
+			elif dims==Vector2i(1920,1080):assert(columns.size()==1 and g.hud._rail.size.x==78.)
+			for id in ["vehicle","vehicle_truck","vehicle_scout","vehicle_tunnel_scout","vehicle_loader_dozer","vehicle_grinder","vehicle_rider","vehicle_cargo_carrier","vehicle_chrome_crusher","vehicle_large_laser_cutter","vehicle_small_laser_cutter"]:
 				assert(g.hud._tools[id][0].is_visible_in_tree() and not g.hud._tools[id][0].disabled)
 			assert(not g.hud._tools["vehicle_empty_tunnel"][0].visible)
 			input_click(g.hud._tools["vehicle_tunnel_scout"][0].get_global_rect().get_center());await process_frame

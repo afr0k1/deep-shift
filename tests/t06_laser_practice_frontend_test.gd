@@ -68,6 +68,7 @@ func _test() -> void:
 		await process_frame
 	click(Hard)
 	assert(game.sim.cells[Hard] == "floor" and game.sim.crystals == 0 and game.sim.stationary_mining_pulses(Laser) == 1)
+	assert(game.sim.discharged_crystals==0 and not game.hud._discharged.visible)
 	assert(sounds==["mining_pulse_station"])
 	assert(game.world.has_node("StationaryMiningPulse") and not game.world.has_node("StationaryMiningPulseTwin"))
 	if capture:
@@ -83,6 +84,7 @@ func _test() -> void:
 	game.hud.save_requested.emit()
 	var laser_slot := Save.read_slot(game.LASER_PRACTICE_SLOT)
 	assert(laser_slot.mission_id == Campaign.LASER_PRACTICE_ID and laser_slot.state.structures[Laser].mining_pulses == 1)
+	assert(laser_slot.state.discharged_crystals==0)
 	assert(Save.read_slot() == main and Save.read_checkpoint("t06") == main and Save.read_slot(game.ADVANCED_PRACTICE_SLOT) == super_slot)
 	game.hud.menu_requested.emit()
 	show_practice("Продолжить лазер")
@@ -96,6 +98,8 @@ func _test() -> void:
 	assert(game.sim.cells[Crystal] == "floor" and game.sim.piles.get(Crystal,{}).crystal == 1)
 	assert(sounds==["mining_pulse_station","mining_pulse_station"])
 	assert(game.sim.stationary_mining_pulses(Laser) == 0 and not game.sim.finished and game.sim.delivered_crystals == 0)
+	game._process(0.)
+	assert(game.sim.discharged_crystals==1 and game.hud._discharged.visible and game.hud._discharged.text=="Разряж. 1")
 	assert(game.hud._objective.text.contains("добытый кристалл"))
 	assert(wait_until(func(): return game.sim.finished,45))
 	game._process(0.0)
@@ -118,6 +122,7 @@ func _test() -> void:
 	aim.pressed.emit()
 	click(Hard)
 	assert(game.sim.crystals == 0 and game.sim.stationary_mining_pulses(Laser) == 3)
+	assert(game.sim.discharged_crystals==0)
 	assert(game.world.has_node("StationaryMiningPulse") and game.world.has_node("StationaryMiningPulseTwin") and game.world._mining_visuals.size()==2)
 	assert(sounds.count("mining_pulse_station")==3 and game.sim.workers.size()==crew_count)
 	if capture:

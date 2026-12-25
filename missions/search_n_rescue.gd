@@ -1,6 +1,7 @@
 extends RefCounted
 
 const DATA := {
+	"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 	"objective": "Найдите пропавшего шахтёра. Доставлять его на базу не нужно.",
 	"goal": 0, "rescue_goal": 1, "fog": true, "ore": 8, "crystals": 3, "collect_piles": true,
 	"parked_vehicles": [

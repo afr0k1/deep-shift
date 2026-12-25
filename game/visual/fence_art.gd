@@ -57,6 +57,32 @@ func _ceramic_stack() -> void:
 	surface.generate_normals()
 	surface.commit(_ceramic)
 
+class ArcDrive extends Node3D:
+	# Hand-authored arc stays between the electrode tips. Small local
+	# perturbation animates its shape without changing occupied space.
+	const POINTS: Array[Vector3] = [
+		Vector3(-0.326,0.44,0), Vector3(-0.224,0.481,0.026), Vector3(-0.123,0.413,-0.018),
+		Vector3(-0.018,0.466,-0.012), Vector3(0.079,0.432,0.012), Vector3(0.191,0.451,0.022),
+		Vector3(0.280,0.42,-0.021), Vector3(0.326,0.44,0),
+	]
+	var pulse:StandardMaterial3D
+	var _last_clock:=-1.
+	var _last_site:=Vector2i(-1,-1)
+	func pose(seconds:float,site:Vector2i)->void:
+		if _last_clock==seconds and _last_site==site:return
+		_last_clock=seconds;_last_site=site
+		var clock:=maxf(0.,seconds)/.8 # previous normal-speed wall-clock cadence
+		var offset:=TAU*posmod(site.x*19+site.y*37,23)/23.
+		pulse.emission_energy_multiplier=1.24+.32*sin(clock*17.+offset)+.23*sin(clock*29.+offset*1.7)
+		var points:=POINTS.duplicate()
+		for i in range(1,points.size()-1):
+			var envelope:=sin(PI*float(i)/(points.size()-1))
+			points[i]+=Vector3(0.,.008*envelope*sin(clock*11.+offset+i*1.4),.006*envelope*sin(clock*13.+offset-i*1.1))
+		for i in get_child_count():
+			var a:Vector3=points[i];var b:Vector3=points[i+1];var span:=b-a
+			var segment:MeshInstance3D=get_child(i)
+			segment.transform=Transform3D(Basis.looking_at(-span.normalized()).scaled_local(Vector3(.018,.018,span.length()+.012)),(a+b)*.5)
+
 func fence(powered: bool) -> Node3D:
 	var root := Node3D.new()
 	_pylon.height = 1.0
@@ -85,23 +111,14 @@ func fence(powered: bool) -> Node3D:
 		_piece(root,Vector3(x,0.523,0),Vector3(0.106,0.029,0.106),"63deed" if powered else "a84b35",true,true)
 		_piece(root,Vector3(x*0.86,0.44,0),Vector3(0.067,0.052,0.059),"85faff" if powered else "4c5c6e",false,powered)
 	if powered:
-		var arc := Node3D.new()
+		var arc := ArcDrive.new()
 		arc.name = "Arc"
+		arc.pulse=_material("9cfcff",true).duplicate() as StandardMaterial3D
 		root.add_child(arc)
-		var points: Array[Vector3] = [
-			Vector3(-0.326,0.44,0), Vector3(-0.224,0.481,0.026), Vector3(-0.123,0.413,-0.018),
-			Vector3(-0.018,0.466,-0.012), Vector3(0.079,0.432,0.012), Vector3(0.191,0.451,0.022),
-			Vector3(0.280,0.42,-0.021), Vector3(0.326,0.44,0),
-		]
-		for i in range(points.size()-1):
-			var a := points[i]
-			var b := points[i+1]
-			var span := b-a
+		for i in range(ArcDrive.POINTS.size()-1):
+			var a:=ArcDrive.POINTS[i];var b:=ArcDrive.POINTS[i+1];var span:=b-a
 			var segment := _piece(arc,(a+b)*0.5,Vector3(0.018,0.018,span.length()+0.012),"9cfcff",false,true)
+			segment.material_override=arc.pulse
 			segment.basis = Basis.looking_at(-span.normalized()).scaled_local(segment.scale)
 	return root
 
-func animate(time_sec: float):
-	var arc: StandardMaterial3D = _materials.get("9cfcfftrue")
-	if arc != null:
-		arc.emission_energy_multiplier = 1.24 + 0.32*sin(time_sec*17.0) + 0.23*sin(time_sec*29.0)

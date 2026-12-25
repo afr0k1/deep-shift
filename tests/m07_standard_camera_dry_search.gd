@@ -30,6 +30,7 @@ func go():
  g=Game.instantiate();root.add_child(g);await process_frame
  assert(Campaign.entry("m07",g.completed).unlocked and not g.completed.is_empty());await launch_row(6)
  assert(g.current_id=="m07" and g.world.view_mode=="top");g.set_process(false);g._process(0.)
+ assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
  var their_vehicle:=Vector2i(19,10);var stranded:=Vector2i(22,11)
  assert(not g.sim.revealed.has(their_vehicle) and not g.sim.revealed.has(stranded))
  var gate1:=Vector2i(5,14);var gate2:=Vector2i(19,13)
@@ -50,6 +51,7 @@ func go():
  await process_frame;g._process(0.);g.world.render(g.sim,0.);await process_frame
  point(Vector2i(20,10));clock_until("stranded miner",func():return g.sim.finished,300.)
  assert(g.sim.rescued==1 and not g.sim.failed and g.sim.delivered_crystals==0 and g.hud._victory.visible)
+ assert(g.sim.workers.back().belt_level==0 and g.sim.workers.back().tools==["drill"])
  assert(g.hud._result.text=="Спасено: 1/1")
  print("M07_SCREEN_SEARCH_OK only actual find counts; no crystal delivery; dry route; real save/continue; seconds=",g.sim.elapsed_active_seconds())
  await shot("search-result");quit()

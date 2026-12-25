@@ -12,6 +12,8 @@ func _test() -> void:
 	root.add_child(game)
 	await process_frame
 	game.set_process(false)
+	var movement_signals:Dictionary={}
+	game.sim.vehicle_route_motion.connect(func(index:int,kind:String):movement_signals[index]=kind)
 	game.completed = Campaign.PLAYABLE.keys()
 	game.menu.mission_selected.emit("m11")
 	var dock := Vector2i(3,10)
@@ -105,11 +107,15 @@ func _test() -> void:
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png(args[-1].replace(".png","-Boarding.png"))==OK)
 
+	movement_signals.clear()
+	game._stop_work_audio()
 	_move(game,sailor,east_mooring,0)
 	for f in 18:
 		_tick(game,1)
 		game.world.render(game.sim,.05)
 	assert(ramp.rotation.x<-.75 and game.world._wake_strength>.08)
+	assert(movement_signals.get(sailor)=="cargo_carrier" and not movement_signals.has(rig) and not movement_signals.has(foot),"stowed vehicle and carried miner cannot emit self-propelled motor movement")
+	print("CARRIER_STOWED_AUDIO_MOTION_OK carrier only, no false truck/foot motor")
 	var prop:=ferry.find_child("PropellerLeft",true,false) as Node3D
 	assert(float(prop.get_meta("water_rpm"))>5)
 	assert(absf(game.world._wake_geometry.x-1.245)<.008 and absf(game.world._wake_geometry.y-.704)<.008,str(game.world._wake_geometry))

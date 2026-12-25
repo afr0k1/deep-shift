@@ -7,6 +7,7 @@ const NORTH := [Vector2i(11, 5), Vector2i(22, 6)]
 const SOUTH := [Vector2i(11, 12), Vector2i(22, 13)]
 
 const DATA := {
+	"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 	"objective": "Накопите на складе 40 кристаллов до исчерпания воздуха. Лавовое озеро расширяется.",
 	"goal": 40, "stored_crystal_goal": true, "collect_piles": true, "oxygen_seconds": 165.0, "fog": true,
 	"ore": 10, "crystals": 3, "erosion_seconds": 7.0, "erosion_road_bonus": 4.0,

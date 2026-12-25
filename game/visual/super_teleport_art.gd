@@ -6,13 +6,11 @@ const Industrial := preload("res://game/visual/industrial_art.gd")
 const Y := Vector3.UP
 var _geo := Industrial.new()
 var _rotor: ArrayMesh
-var paused := false
-
 class TransitRing extends Node3D:
-	var host: RefCounted
-	func _process(delta: float) -> void:
-		if not host.paused and is_visible_in_tree():
-			rotation.y = fposmod(rotation.y + delta*.83, TAU)
+	# Keep the authored .83 rad per real second at normal game pace.
+	const ANGULAR_PER_SIM_SECOND:=.83/.8
+	func pose(seconds:float,site:Vector2i)->void:
+		rotation.y=fposmod(maxf(0.,seconds)*ANGULAR_PER_SIM_SECOND+TAU*posmod(site.x*19+site.y*37,23)/23.,TAU)
 
 func create(powered: bool, level: int = 1, expanded := false) -> Node3D:
 	var root := Node3D.new()
@@ -30,7 +28,6 @@ func create(powered: bool, level: int = 1, expanded := false) -> Node3D:
 				st.commit(_rotor)
 			_geo.buckets.clear()
 		var rotor := TransitRing.new()
-		rotor.host = self
 		rotor.name = "TransitRing"
 		rotor.position = Vector3(0,.151,-.095)
 		rotor.add_child(_part("CalibrationBands",_rotor))

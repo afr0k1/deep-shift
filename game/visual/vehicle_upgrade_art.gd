@@ -30,8 +30,8 @@ func apply(rig: Node3D, kind: String, upgraded: bool, engine := false, independe
 			pivot.add_child(m)
 		m.visible = upgraded
 
-func apply_scanner(rig:Node3D,installed:bool,pending:=false,truck:=false,walker:=false,hover:=false,dozer:=false)->Node3D:
-	var name_key:="DozerScanner" if dozer else "HoverScanner" if hover else "GrinderScanner" if walker else "TruckScanner" if truck else "DiggerScanner"
+func apply_scanner(rig:Node3D,installed:bool,pending:=false,truck:=false,walker:=false,hover:=false,dozer:=false,cutter:=false)->Node3D:
+	var name_key:="CutterScanner" if cutter else "DozerScanner" if dozer else "HoverScanner" if hover else "GrinderScanner" if walker else "TruckScanner" if truck else "DiggerScanner"
 	var mount:=rig.find_child(name_key,true,false) as Node3D
 	if mount==null and (installed or pending):
 		mount=Node3D.new()
@@ -44,7 +44,7 @@ func apply_scanner(rig:Node3D,installed:bool,pending:=false,truck:=false,walker:
 			var socket:=rig.find_child("ScannerMount",true,false) as Node3D
 			if socket!=null:host=socket
 		host.add_child(mount)
-		mount.position=Vector3(0,.61,-.53) if dozer else Vector3.ZERO if hover else Vector3(.218,.712,-.276) if walker else Vector3(.265,.425,.09) if truck else Vector3(.289,.49,-.19)
+		mount.position=Vector3(.27,.64,-.60) if cutter else Vector3(0,.61,-.53) if dozer else Vector3.ZERO if hover else Vector3(.218,.712,-.276) if walker else Vector3(.265,.425,.09) if truck else Vector3(.289,.49,-.19)
 		if not dozer:
 			var base:=MeshInstance3D.new()
 			base.mesh=_get_kit("scanner_base")

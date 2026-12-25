@@ -1,0 +1,51 @@
+extends SceneTree
+const Sim=preload("res://game/mine_sim.gd")
+const Save=preload("res://game/mission_save.gd")
+func _initialize():
+	var s=Sim.new()
+	var seam:=Vector2i(5,2)
+	s.load_mission({"rows":[".......",".B.W...",".......","......."],"goal":99,"battery_mode":true,"recharge_cells":[seam],"discharged_crystals":2,"crystals":3,"fog":true,"collect_piles":true})
+	s.fog_enabled=true
+	for c in s.cells:s.revealed[c]=true
+	s.revealed.erase(seam)
+	s.toggle_service_jobs()
+	assert(s.job_order.size()==8 and "recharge" in s.job_order and not s.job_enabled("recharge"))
+	s.prioritize_job("recharge");s.adjust_job("toggle","recharge")
+	s.advance(.2)
+	print("HIDDEN_DIAG fog=",s.fog_enabled," seam revealed=",s.revealed.has(seam)," spent=",s.discharged_crystals," worker=",s.workers[0].state," target=",s.workers[0].target," seam known=",s.recharge_cells)
+	assert(s.discharged_crystals==2 and not s.workers.any(func(w):return w.state=="battery_pickup"))
+	# Focused visibility fixture, not a campaign/map evidence claim.
+	for c in s.cells:s.revealed[c]=true
+	s.prioritize_job("recharge")
+	s.advance(.1)
+	assert(s.discharged_crystals==1 and s.workers[0].target==seam and s.workers[0].state in ["battery_pickup","recharge_deliver","recharging"] and s.crystals==3)
+	s.action_at(seam,"recharge_crystal")
+	assert(s.discharged_crystals==1 and s.workers[0].target==seam)
+	s.adjust_job("toggle","recharge")
+	var file:="user://auto_recharge_fixture.rrs"
+	assert(Save.write_slot("m-autorecharge",s,file)==OK and Save.restore(s,Save.read_slot(file)))
+	assert(s.job_order.front()=="recharge" and not s.job_enabled("recharge"))
+	var valid:=Save.read_slot(file)
+	var broken:=valid.duplicate(true);broken.state.job_order.erase("driver")
+	assert(not Save.restore(s,broken))
+	broken=valid.duplicate(true);broken.state.job_order.erase("recharge")
+	assert(not Save.restore(s,broken))
+	broken=valid.duplicate(true);broken.state.resource_priority["paused_jobs"]=256
+	assert(not Save.restore(s,broken))
+	s.advance(25.)
+	assert(s.discharged_crystals==1 and s.crystals==4 and not s.job_enabled("recharge"))
+	# Explicit individual seam order still works while auto priority is paused.
+	s.action_at(seam,"recharge_crystal")
+	assert(s.discharged_crystals==0 and s.crystals==4)
+	s.advance(25.)
+	assert(s.crystals==5 and s.discharged_crystals==0)
+	s.toggle_split_resource_jobs()
+	assert(s.job_order.size()==9)
+	s.toggle_service_jobs()
+	assert(s.job_order.size()==5 and not "recharge" in s.job_order and (int(s.resource_priority.get("paused_jobs",0))&128)==0)
+	assert(Save.write_slot("m-autorecharge",s,file)==OK)
+	broken=Save.read_slot(file);broken.state.job_order.append("recharge")
+	assert(not Save.restore(s,broken))
+	Save.delete_slot(file)
+	print("AUTO_RECHARGE_FIXTURE_OK hidden seam, pause committed, manual override, 4 malformed saves, split and merge")
+	quit()

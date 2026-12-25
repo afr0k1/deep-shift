@@ -78,6 +78,9 @@ func go():
 	assert(g.sim.structures[cell].powered)
 	if g.sim.auto_collect:g.hud.priority_requested.emit("toggle_auto_collect")
 	act("reinforce",Vector2i(9,6))
+	# M15 now performs a physical hammer pickup and brace before the
+	# selected worker can be redirected; wait for its actual completion.
+	assert(until(func():return g.sim.reinforced_walls.has(Vector2i(9,6)),35.))
 	for x in range(4,11):
 		var dest:=Vector2i(x,7)
 		g.hud.select_mode("dig");g.world.miner_pressed.emit(0);g.world.ground_command.emit(dest)

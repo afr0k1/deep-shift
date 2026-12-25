@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform sampler2D strata : repeat_enable, filter_linear_mipmap;
 uniform int style = 0;
+uniform float sim_time = -1.0;
 varying vec3 world_p;
 varying vec3 world_n;
 
@@ -11,6 +12,7 @@ void vertex() {
 }
 
 void fragment() {
+	float liquid_clock = sim_time >= 0.0 ? sim_time : TIME;
 	vec3 n = normalize(world_n);
 	vec3 w = pow(abs(n),vec3(5.));
 	w /= max(w.x+w.y+w.z,0.001);
@@ -43,8 +45,8 @@ void fragment() {
 	} else if (style == 2) {
 		// Slow convection under drifting crust.
 		vec2 uv = world_p.xz*.37;
-		vec4 flow = texture(strata,uv*.59+vec2(TIME*.013,TIME*.006));
-		vec4 skin = texture(strata,uv + .083*flow.gb + vec2(-TIME*.009,TIME*.002));
+		vec4 flow = texture(strata,uv*.59+vec2(liquid_clock*.013,liquid_clock*.006));
+		vec4 skin = texture(strata,uv + .083*flow.gb + vec2(-liquid_clock*.009,liquid_clock*.002));
 		float heat = .34*flow.r + .43*skin.a + .23*skin.r + .105*grain.r;
 		vec3 magma = mix(vec3(.14,.028,.011),vec3(.95,.12,.005),smoothstep(.28,.43,heat));
 		magma = mix(magma,vec3(1.,.51,.018),smoothstep(.42,.56,heat));
@@ -54,7 +56,7 @@ void fragment() {
 		ROUGHNESS = .66;
 		bump *= .3;
 	} else if (style == 3) {
-		vec4 ripple = texture(strata, p.xz*.64+vec2(.014,-.017)*TIME);
+		vec4 ripple = texture(strata, p.xz*.64+vec2(.014,-.017)*liquid_clock);
 		bump = vec3(ripple.g-.5,0.,ripple.b-.5)*.52 + bump*.15;
 		ROUGHNESS = .18;
 		ALBEDO = mix(vec3(.014,.089,.14),vec3(.06,.39,.45),ripple.a);

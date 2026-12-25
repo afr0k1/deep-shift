@@ -12,6 +12,7 @@ func go():
 	g=Game.instantiate();root.add_child(g);await process_frame
 	assert(Campaign.entry(id,g.completed).unlocked);await launch_row(16 if id=="m17" else 18)
 	assert(g.current_id==id and g.world.view_mode=="top");g.set_process(false);g._process(0.)
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	print("Missions launch initial stock ",g.sim.crystals)
 	if id=="m17":await lava()
 	else:await water("ferry" in args)
@@ -62,6 +63,7 @@ func water(ferry:bool):
 		clock_until("Rapid Rider launched",func():return g.sim.workers.any(func(w):return w.vehicle=="rapid_rider"),60.)
 		clock_until("optional sailor rescue",func():return g.sim.water_rescued==1,60.)
 		assert(not g.sim.finished and g.sim.stranded.is_empty())
+		assert(g.sim.workers.back().belt_level==0 and g.sim.workers.back().tools==["drill"])
 		await shot_if("m19-ferry-rescue")
 	for c in [Vector2i(10,5),Vector2i(20,5)]:
 		point(c);clock_until("northern crossing",func():return g.sim.cells[c] in ["floor","rubble"],45.)

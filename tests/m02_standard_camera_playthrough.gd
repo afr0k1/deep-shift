@@ -66,8 +66,37 @@ func go():
 	frame=0;diary.clear()
 	assert(g.current_id=="m02" and g.world.view_mode=="top" and not g.sim.revealed.has(POOL))
 	g.set_process(false);g._process(0.);await shot("01-start")
+	var recruited:=OS.get_environment("DEEP_SHIFT_TEST_REINFORCEMENT")=="1"
+	var starters:int=g.sim.workers.size()
+	if recruited:
+		assert(g.sim.allowed_modes==["dig","road","power_station","teleport_pad","upgrade","collect","request_reinforcement"] and g.sim.oxygen_remaining<0)
+		cell(g.sim.base,KEY_1);await process_frame
+		var b:Button=g.hud._reinforcement_button
+		assert(b.is_visible_in_tree() and not b.disabled)
+		var stock:=[g.sim.ore,g.sim.crystals]
+		input_click(b.get_global_rect().get_center());input_click(b.get_global_rect().get_center());await process_frame
+		assert(b.disabled and g.sim.workers.size()==starters and not g.sim.pending_reinforcement.is_empty() and [g.sim.ore,g.sim.crystals]==stock)
+		clock_until("M02 recruitment pending",func():return g.sim.pending_reinforcement.remaining<.85,5.)
+		var pending:Dictionary=g.sim.pending_reinforcement.duplicate(true)
+		key(KEY_F5);key(KEY_ESCAPE);await process_frame;await process_frame
+		assert(g.pause_menu.visible)
+		input_click(g.pause_menu._buttons[3].get_global_rect().get_center());await process_frame
+		assert(g.menu.visible);input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame
+		assert(g.current_id=="m02" and g.sim.pending_reinforcement==pending and g.sim.workers.size()==starters)
+		clock_until("M02 physical continued arrival",func():return g.sim.workers.size()==starters+1,5.)
+		assert(g.sim.pending_reinforcement.is_empty() and g.sim.workers[starters].cell.distance_to(g.sim.base)==1. and not g.sim.revealed.has(POOL))
+		print("M02_REINFORCEMENT_CONTINUE_OK one actual arrival, no cost/double order/fog leak")
 	cell(g.sim.base,KEY_7)
 	assert(g.sim.structures[g.sim.base].level==2)
+	# The extra worker may emerge on the preferred road. The existing
+	# placement guard rejects overlap; in this scenario the worker has
+	# already been assigned collection, so normal waiting clears the bay.
+	if recruited and g.sim.workers.any(func(w):return w.cell==ROAD):
+		cell(ROAD,KEY_2)
+		assert(not g.sim.construction_sites.has(ROAD) and g.sim.message.contains("освободит клетку"))
+		assert(g.sim.workers[starters].state=="collecting",str(g.sim.workers[starters]))
+		clock_until("new miner physically clears construction bay on normal collection",func():return not g.sim.workers.any(func(w):return w.cell==ROAD),20.)
+		print("M02_RECRUIT_BAY_CLEAR_OK occupied placement denied; natural collection clears the cell before retry")
 	cell(ROAD,KEY_2);clock_until("connected first road",func():return g.sim.roads.get(ROAD,false),100.)
 	# Follow the optional, visible gate route rather than knowledge of a hidden mineral cell.
 	cell(GATE,KEY_1)
@@ -113,5 +142,7 @@ func go():
 	for i in 45:g._process(1./30.)
 	assert(g.hud._victory.visible)
 	await shot("06-victory")
+	assert(g.sim.workers.size()==starters+(1 if recruited else 0))
+	print("M02_REINFORCEMENT_ROUTE_MODE ", "with recruit" if recruited else "no recruit",", crew ",g.sim.workers.size())
 	print("M02_STANDARD_VIEW_OK ",diary," camera=",g.world.cam.position," ore=",g.sim.ore," crystal=",g.sim.crystals)
 	g.queue_free();await process_frame;await process_frame;quit()

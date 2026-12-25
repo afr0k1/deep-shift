@@ -8,6 +8,7 @@ uniform vec4 shore = vec4(0.0);
 // World-space downstream X/Z. Give an entire connected body one heading.
 uniform vec2 flow_direction = vec2(0.82,0.42);
 uniform float capture_time = -1.0;
+uniform float sim_time = -1.0;
 // Optional moving craft center (world x/z), followed by forward heading (x/z).
 uniform vec4 wake_ship = vec4(0.0);
 // Hull-specific stern distance and half propellant-track spacing.
@@ -45,7 +46,7 @@ vec3 flow_field(vec2 p) {
 
 void fragment() {
 	vec2 p = world_xz;
-	float time = capture_time >= 0.0 ? capture_time : TIME;
+	float time = capture_time >= 0.0 ? capture_time : (sim_time >= 0.0 ? sim_time : TIME);
 	vec2 downstream = dot(flow_direction,flow_direction)>0.0001 ? normalize(flow_direction) : vec2(0.894427,0.447214);
 	vec2 across = vec2(-downstream.y,downstream.x);
 	vec2 river = vec2(dot(p,downstream),dot(p,across));

@@ -76,6 +76,17 @@ func _test() -> void:
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[-1]) == OK)
 	assert(until(func(): return game.sim.water_rescued==1,35) and not game.sim.finished)
+	assert(game._unread_found==1 and game._unread_evacuations==0 and game._last_found_site==Dock and game._last_found_water and game._last_found_worker==game.sim.workers.size()-1)
+	assert(game.hud._rescue_notice_badge.visible and game.hud._rescue_notice_badge.text.contains("Найдено · 1"))
+	_notice_click(game.hud._rescue_notice_badge);await process_frame
+	assert(game.hud._rescue_notice_panel.visible and game.hud._rescue_notice_detail.text.contains("доставлен катером к докам"))
+	var fog_before:Dictionary=game.sim.revealed.duplicate();var stock_before:int=game.sim.crystals
+	_notice_click(game.hud._rescue_notice_focus);await process_frame;game._process(0.)
+	var focus:Vector3=game.world.center+game.world.pan
+	assert(Vector2i(roundi(focus.x),roundi(focus.z))==Dock and fog_before==game.sim.revealed and stock_before==game.sim.crystals)
+	game.hud.save_requested.emit();game.hud.menu_requested.emit();game.menu.continue_requested.emit();game._process(0.)
+	assert(game.current_id=="m11" and game.sim.water_rescued==1 and game._unread_found==0 and not game.hud._rescue_notice_badge.visible)
+	print("M11_FOUND_NOTICE_WATER_OK actual safe dock arrival, camera focus, no duplicate after Continue")
 	for cell in StockNear.slice(6):
 		act("dig",cell)
 	assert(until(func(): return game.sim.crystals==14,35) and not game.sim.finished)
@@ -94,6 +105,13 @@ func _test() -> void:
 	assert(until(func(): return game.sim.finished,60) and game.sim.crystals == 15 and game.sim.water_rescued == 0)
 	print("M11_GENUINE_V31_NO_DOCK_OK")
 	quit()
+
+func _notice_click(button:Button)->void:
+	assert(button.is_visible_in_tree())
+	var p:=button.get_global_rect().get_center()
+	var motion:=InputEventMouseMotion.new();motion.position=p;root.push_input(motion,true)
+	for pressed in [true,false]:
+		var e:=InputEventMouseButton.new();e.position=p;e.button_index=MOUSE_BUTTON_LEFT;e.pressed=pressed;root.push_input(e,true)
 
 func clear_build_floor(cell: Vector2i) -> void:
 	assert(until(func(): return game.sim.cells[cell]=="floor" and not game.sim.piles.has(cell),30))

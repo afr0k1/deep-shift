@@ -13,6 +13,7 @@ func go():
 	assert(Campaign.entry("m16",g.completed).unlocked);await launch_row(15)
 	g.set_process(false);g._process(0.)
 	assert(g.current_id=="m16" and g.world._frozen_geology and g.speed==1. and g.sim.oxygen_remaining<0 and g.sim.crystals==7 and g.sim.food_enabled and g.sim.battery_mode)
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	g.world.miner_footfall.connect(func(_where,kind):if kind=="frost":frost+=1)
 	var gate:=SOUTH if south else NORTH
 	var other:=NORTH if south else SOUTH

@@ -14,6 +14,7 @@ func go():
 	g=Game.instantiate();root.add_child(g);await process_frame
 	assert(Campaign.entry(mission,g.completed).unlocked);await launch_row(14 if ice else 12)
 	assert(g.current_id==mission and g.world.view_mode=="top");g.set_process(false);g._process(0.)
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	print("START ",mission," crew=",g.sim.active_worker_count()," stock=",g.sim.crystals," air=",g.sim.oxygen_remaining)
 	if ice and not loss:
 		cell(Vector2i(2,7),KEY_3)

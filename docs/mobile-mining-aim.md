@@ -1,0 +1,15 @@
+# Mobile mining emitter aim (24 December 2026)
+
+Original English PC instruction manual, [p. 37](https://brickshelf.com/gallery/AlphaPrime/RockRaiders/rock_raiders_pc_manual.pdf#page=37), describes moving the laser around in a circle with the mouse and clicking to fire. Previously all mobile mining tools were limited to four orthogonal directions and the view rotated the entire chassis when a pulse was fired.
+
+The existing explicit mining tool now aims its selected emitter toward the surveyed pointer target, without rotating the chassis, wheels, or seated miner; firing uses the same emitter orientation. Any angle in the current three-cell radius can reach a legal rock target. An integer supercover checks surveyed open intermediary cells and both side cells at a corner; no pulse or crystal is consumed for a blocked or hidden target. The current charge economy, default damage, allowed wall kinds, ordinary drill mechanics, mission maps and camera are unchanged. The original double-select gesture is not recreated here; the existing explicit HUD mining mode and dig-key exit are retained.
+
+The real input test also found the selected mining tool had a tiny (1.76 pixel) placeholder at 1280×720 because the action rail did not re-layout on selection. Changing the cutter availability now updates the rail immediately. No existing music/audio or visual asset sources changed.
+
+## Verification
+
+- Fresh ordinary M24 route: Large Cutter 9→5 crystals paid, separate powered driver request, cold mounting and driven to surveyed firing post. The tested angular post is (9,5), target (10,6); the cutter physically drove there via the game's ground-command entry point. The real HUD mining button was clicked, actual mouse motion pointed the emitter at the target, chassis remained at π, no resources were spent until the actual viewport click. Click opened the hard rock and spent one crystal (5→4, three pulses remain); Continue retained the removed wall, location, and charge.
+- Real cutter selection and physical HUD button clicking at 800×480, 1024×600, 1280×720, 1920×1080 with compact, auto and large scaling: all 12 combinations entered/exited aim; no overlapping visible tool or tiny placeholder. At 800×480 compact, the useful mining button is 43.2×40.32 pixels.
+- Separate focused simulation fixtures for Small Cutter, Large Cutter and Chrome Crusher: blocked/intermediate unknown/corner/out-of-range rejections don't spend charge or reveal terrain; accepted angled shots consume one unit of the existing charge and physically remove the target. Existing unmodified cardinal tests, stationary laser, and mobile cutter frontend pass; also original 33 scenarios and 48 archived saves.
+
+Limits: original exact shot count/damage progression is not proven. The manual's Large Cutter dual emitter upgrade (p. 38/75) requires a meaningful cumulative mining model (the current single pulse opens a regular wall), and is not included as a cosmetic or fabricated upgrade. No balance claimed as exact retail. All tests are Godot 4.8 headless tree; visual transforms are tested, but no current raster or native Windows run is verified.

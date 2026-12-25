@@ -6,6 +6,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform vec4 shore = vec4(0.0);
 uniform vec2 flow_direction = vec2(0.82,0.57);
 uniform float capture_time = -1.0;
+uniform float sim_time = -1.0;
 uniform float flow_speed : hint_range(0.0,2.0) = 0.21;
 uniform float time_offset = 0.0;
 uniform sampler2D strata : repeat_enable, filter_linear_mipmap;
@@ -24,7 +25,7 @@ void fragment() {
 	current = normalize(current);
 	vec2 lateral = vec2(-current.y,current.x);
 	vec2 p = vec2(dot(world_xz,lateral),dot(world_xz,current));
-	float time = (capture_time >= 0.0 ? capture_time : TIME) + time_offset;
+	float time = (capture_time >= 0.0 ? capture_time : (sim_time >= 0.0 ? sim_time : TIME)) + time_offset;
 	// Follow the upstream source of the material at this world position.
 	// Large floating crust islands are a little slower than the liquid below.
 	vec2 sample_rock = p - vec2(0.,max(flow_speed,0.)*time*.69);

@@ -1,7 +1,9 @@
 extends "res://tests/support/screen_player.gd"
 func go():
 	root.size=Vector2i(1280,720);captures=DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().is_empty();g=Game.instantiate();root.add_child(g);await process_frame
+	g.completed=["m01"];g._show_menu();await process_frame
 	await launch_row(2);g.set_process(false);g._process(0.)
+	assert(g.current_id=="m03")
 	var wall=Vector2i(6,3);var tile=Vector2i(6,4)
 	cell(Vector2i(3,7),KEY_1)
 	cell(wall,KEY_H)

@@ -2,6 +2,7 @@ extends "support/screen_player.gd"
 func go():
 	root.size=Vector2i(1280,720);captures=DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().is_empty() and OS.get_cmdline_user_args()[-1].is_absolute_path();g=Game.instantiate();root.add_child(g);await process_frame
 	await launch_row(23);assert(g.current_id=="m24");g.set_process(false);g._process(0.)
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	var c=Vector2i(8,13)
 	clock_until("active revealed bank",func():return float(g.sim.erosion_cracks.get(c,0))>.50,20.)
 	assert(g.sim.revealed.has(c) and g.sim.cells[c]!="lava")

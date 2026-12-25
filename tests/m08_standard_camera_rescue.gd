@@ -35,6 +35,7 @@ func go():
  assert(not g.sim.revealed.has(Last));cell(North,KEY_1);cell(South,KEY_1)
  clock_until("two on team and third route exposed",func():return g.sim.rescued==2 and g.sim.revealed.has(Last),65.)
  assert(g.sim.workers.size()==crew+2 and not g.sim.finished and g.sim.delivered_crystals==0)
+ assert(g.sim.workers[crew].belt_level==0 and g.sim.workers[crew].tools==["drill"] and g.sim.workers[crew+1].belt_level==0 and g.sim.workers[crew+1].tools==["drill"])
  key(KEY_ESCAPE);await process_frame;await process_frame
  input_click(g.pause_menu._save.get_global_rect().get_center());var slot=Save.read_checkpoint("m08")
  assert(slot.state.rescued==2 and slot.state.oxygen_remaining==g.sim.oxygen_remaining)
@@ -57,10 +58,12 @@ func go():
  assert(g.menu._page=="home" and is_instance_valid(g.menu._continue_button))
  input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame
  assert(g.current_id=="m08" and not g.sim.failed and g.sim.rescued==2 and g.sim.workers.size()==crew+2 and g.sim.oxygen_remaining==slot.state.oxygen_remaining)
+ assert(g.sim.workers[crew].belt_level==0 and g.sim.workers[crew].tools==["drill"] and g.sim.workers[crew+1].belt_level==0 and g.sim.workers[crew+1].tools==["drill"])
  g._process(0.);await process_frame
  captures=DisplayServer.get_name()!="headless";await shot("m08-two-rescued")
  point(Last);clock_until("last shelter connected",func():return g.sim.finished,80.)
  assert(g.sim.rescued==3 and g.sim.workers.size()==crew+3 and g.sim.oxygen_remaining>0 and g.sim.delivered_crystals==0 and g.hud._victory.visible)
+ assert(g.sim.workers.back().belt_level==0 and g.sim.workers.back().tools==["drill"])
  assert(g.hud._result.text=="Спасено: 3/3")
  print("M08_SCREEN_OK support=",support," sim=",g.sim.elapsed_active_seconds()," air=",g.sim.oxygen_remaining," report=",g.hud._result.text)
  print("ICE_EXPEDITION_FOOTFALL ",g.current_id," ",boot_counts)

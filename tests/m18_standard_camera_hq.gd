@@ -13,6 +13,7 @@ func go():
 	g=Game.instantiate();root.add_child(g);await process_frame
 	assert(Campaign.entry("m18",g.completed).unlocked);await launch_row(17)
 	assert(g.current_id=="m18" and g.world.view_mode=="top");g.set_process(false);g._process(0.)
+	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	assert(not g.sim.structures[AIR].powered and g.sim.rubble_depth.get(GAP,0)==2 and g.sim.crystals==2)
 	assert(g.hud._objective.text.contains("Расчистите") and g.hud._objective.text.contains("2/35"))
 	assert(g._visible_field_goal()==GAP)
@@ -21,7 +22,10 @@ func go():
 	assert(first==signature() and g.sim.queued.is_empty())
 	await shot("m18-before-repair")
 	point(GAP)
+	clock_until("actual depot shovel trip before clearing",func():return g.sim.workers.any(func(w):return w.state=="fetching_tool" and w.get("tool_pending")=="shovel"),15.)
+	assert(g.sim.rubble_depth[GAP]==2 and not g.sim.structures[AIR].powered)
 	clock_until("two layers of rubble cleared",func():return g.sim.cells[GAP]=="floor",40.)
+	assert(g.sim.workers.filter(func(w):return w.tools.has("shovel")).size()==1)
 	assert(not g.sim.structures[AIR].powered and g.sim.oxygen_remaining<125.)
 	assert(g.hud._objective.text.contains("энергопуть"))
 	cell(GAP,KEY_2)

@@ -2,6 +2,7 @@ extends "res://tests/support/screen_player.gd"
 func go():
 	root.size=Vector2i(1280,720);captures=DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().is_empty();g=Game.instantiate();root.add_child(g);await process_frame
 	await launch_row(5);g.set_process(false);g._process(0.)
+	assert(g.current_id=="m06" and g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	var depot=g.sim.base;var weak=Vector2i(4,3);var hard=Vector2i(7,3);var support=Vector2i(2,2)
 	clock_until("enough ore",func():return g.sim.ore>=5,80.)
 	cell(depot,KEY_7);cell(depot,KEY_1)

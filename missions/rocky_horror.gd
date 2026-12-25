@@ -1,6 +1,8 @@
 extends RefCounted
 
 const DATA := {
+	"strict_tools": true, "auto_field_tools": true, "field_belt": true,
+	"defense_alert_enabled": true, "field_defense": true, "field_pusher": true, "field_guard_duty": true,
 	"objective": "Накопите на складе 50 энергокристаллов.",
 	"goal": 50, "stored_crystal_goal": true, "collect_piles": true, "fog": true, "ore": 10, "crystals": 4, "monster_delay": 24.0, "classic_rock_meal": true, "rock_wall_emergence": true, "classic_road_stamp": true, "classic_all_rock_stamps": true,
 	"briefing": "Каменные монстры уносят открытые кристаллы. Запитанная ограда в северном проходе защитит добычу. Укрепление стен перекрывает выход новых монстров. Каменные монстры разбивают обычные энерготропы. Ставьте ограду до первого набега; после набега стройте дорожки, когда враги отступят за северный проход. Если потеряете много кристаллов, запаса может не хватить. Для победы нужно 50 на складе. Отгонять всех монстров необязательно.",

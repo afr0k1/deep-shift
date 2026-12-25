@@ -19,6 +19,9 @@ var _hud_scale := OptionButton.new()
 var _fullscreen := CheckButton.new()
 var _vsync := CheckButton.new()
 var _edge_pan := CheckButton.new()
+var _field_hints := CheckButton.new()
+var _cave_light := HSlider.new()
+var _cave_readout := Label.new()
 var _sound_volume := HSlider.new()
 var _sound_readout := Label.new()
 var _machine_volume := HSlider.new()
@@ -31,6 +34,7 @@ var _frame: PanelContainer
 var _rows: GridContainer
 var _stack: VBoxContainer
 var _eyebrow:Label
+var _title:Label
 var _hint := Label.new()
 var _result := Label.new()
 var _apply := Button.new()
@@ -56,7 +60,8 @@ func _ready() -> void:
 	stack.add_theme_constant_override("separation", 7)
 	_eyebrow=_label("ИНЖЕНЕРНАЯ ПАНЕЛЬ  /  ВИДЕО И ЗВУК", GOLD, 13)
 	stack.add_child(_eyebrow)
-	stack.add_child(_label("Графика и звук", TEXT, 32))
+	_title=_label("Графика и звук", TEXT, 32)
+	stack.add_child(_title)
 	var rows := GridContainer.new()
 	_rows=rows
 	rows.columns = 2
@@ -75,6 +80,11 @@ func _ready() -> void:
 	rows.add_child(_label("Прокрутка у края окна", TEXT, 17))
 	rows.add_child(_edge_pan)
 	_edge_pan.tooltip_text="Плавно перемещает вид сверху, когда указатель задерживается у края игрового поля."
+	rows.add_child(_label("Подсказки на поле", TEXT, 17))
+	rows.add_child(_field_hints)
+	_field_hints.tooltip_text="Показывает короткие подсказки у указателя в пещере. Меню, обозначения приказов и предупреждения остаются."
+	rows.add_child(_label("Освещение пещеры", TEXT, 17))
+	_percent_row(rows,_cave_light,_cave_readout,"Меняет только общий свет в пещере. Кристаллы, лава, местные лампы и туман не меняются.",Preferences.CAVE_LIGHT_MIN,Preferences.CAVE_LIGHT_MAX)
 	rows.add_child(_label("Масштаб интерфейса", TEXT, 17))
 	rows.add_child(_hud_scale)
 	for label in ["Автоматический", "Компактный", "Крупный"]:
@@ -89,7 +99,7 @@ func _ready() -> void:
 	_percent_row(rows,_machine_volume,_machine_readout,"Двигатели машин и работа бура. Не меняет шаги, обвалы и музыку.")
 	rows.add_child(_label("Музыка", TEXT, 17))
 	_percent_row(rows, _music_volume, _music_readout, "Только фоновая музыка. Не меняет громкость игровых эффектов.")
-	for control in [_quality,_fullscreen,_vsync,_edge_pan,_hud_scale,_apply,_back]:
+	for control in [_quality,_fullscreen,_vsync,_edge_pan,_field_hints,_hud_scale,_apply,_back]:
 		control.add_theme_font_size_override("font_size", 17)
 		control.add_theme_color_override("font_color", TEXT)
 		control.add_theme_stylebox_override("normal", _plate(Color("#4b3b2e"), Color("#977044"), 8))
@@ -112,17 +122,27 @@ func _ready() -> void:
 	_back.pressed.connect(func(): close_requested.emit())
 	_apply.pressed.connect(func(): apply_requested.emit({
 		"quality":LEVELS[_quality.selected], "fullscreen":_fullscreen.button_pressed,
-		"vsync":_vsync.button_pressed, "edge_pan":_edge_pan.button_pressed, "hud_scale":HUD_SCALES[_hud_scale.selected],
+		"vsync":_vsync.button_pressed, "edge_pan":_edge_pan.button_pressed, "field_hints":_field_hints.button_pressed, "cave_light":int(_cave_light.value), "hud_scale":HUD_SCALES[_hud_scale.selected],
 		"sound_volume":int(_sound_volume.value), "machine_volume":int(_machine_volume.value), "music_volume":int(_music_volume.value), "orbit_speed":int(_orbit_speed.value)}))
 	get_viewport().size_changed.connect(_resize_density)
 	_resize_density()
 	hide()
 
 func _resize_density()->void:
-	var compact:=get_viewport().get_visible_rect().size.y<540.
+	var compact:=get_viewport().get_visible_rect().size.y<660.
 	_eyebrow.visible=not compact
 	_stack.add_theme_constant_override("separation",2 if compact else 7)
-	_rows.add_theme_constant_override("v_separation",2 if compact else 4)
+	_rows.add_theme_constant_override("v_separation",1 if compact else 4)
+	_title.add_theme_font_size_override("font_size",24 if compact else 32)
+	_frame.add_theme_stylebox_override("panel",_plate(Color("#322b29"),Color("#897454"),9 if compact else 16))
+	for node in _rows.get_children():
+		if node is Label:node.add_theme_font_size_override("font_size",15 if compact else 17)
+	for slider in [_orbit_speed,_cave_light,_machine_volume,_sound_volume,_music_volume]:slider.custom_minimum_size.y=22 if compact else 26
+	for control in [_quality,_fullscreen,_vsync,_edge_pan,_field_hints,_hud_scale,_apply,_back]:
+		control.add_theme_font_size_override("font_size",15 if compact else 17)
+		control.add_theme_stylebox_override("normal",_plate(Color("#4b3b2e"),Color("#977044"),4 if compact else 8))
+		control.add_theme_stylebox_override("hover",_plate(Color("#66523a"),GOLD,4 if compact else 8))
+		control.add_theme_stylebox_override("pressed",_plate(Color("#38281e"),GOLD,4 if compact else 8))
 
 func _percent_row(rows: GridContainer, slider: HSlider, readout: Label, hint: String, minimum := 0, maximum := 100) -> void:
 	var row := HBoxContainer.new()
@@ -151,6 +171,9 @@ func open(values: Dictionary) -> void:
 	_fullscreen.button_pressed = values.get("fullscreen",false)
 	_vsync.button_pressed = values.get("vsync",true)
 	_edge_pan.button_pressed = values.get("edge_pan",true)
+	_field_hints.button_pressed = values.get("field_hints",true)
+	_cave_light.value = int(values.get("cave_light",100))
+	_cave_readout.text = "%d%%"%int(_cave_light.value)
 	_sound_volume.value = int(values.get("sound_volume",75))
 	_sound_readout.text = "%d%%" % int(_sound_volume.value)
 	_machine_volume.value = int(values.get("machine_volume",100))

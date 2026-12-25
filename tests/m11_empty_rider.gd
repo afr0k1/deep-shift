@@ -3,6 +3,7 @@ const PAD:=Vector2i(4,10)
 const DOCK:=Vector2i(3,10)
 const LAND:=Vector2i(2,10)
 const Save=preload("res://game/mission_save.gd")
+const Sim=preload("res://game/mine_sim.gd")
 func check(ok:bool,desc:String)->bool:
 	if not ok:push_error("EMPTY_RIDER_FAILED "+desc);quit(1)
 	return ok
@@ -52,7 +53,36 @@ func move_at(c:Vector2i):
 	assert(at.is_finite())
 	for down in [true,false]:
 		var e:=InputEventMouseButton.new();e.position=at;e.button_index=MOUSE_BUTTON_RIGHT;e.pressed=down;root.push_input(e,true)
+# Isolated simulated geometry: verify the guards for a paid removable dock.
+# The production M11 test below still uses real HUD, mining, construction and saves.
+func berth_guard()->bool:
+	var sim=Sim.new()
+	var dock:=Vector2i(3,1)
+	var wet:=Vector2i(4,1)
+	sim.load_mission({"rows":["BW..~~","....~~","W...~~"],"goal":99,"ore":30,"crystals":12,"collect_piles":true,"auto_collect":false,"strict_sailor":true,"classic_building_return":true})
+	sim.action_at(Vector2i(0,1),"power_station")
+	sim.action_at(Vector2i(1,1),"teleport_pad")
+	sim.action_at(Vector2i(2,1),"road")
+	if not check(sim.request_oriented_dock(dock,Vector2i.RIGHT),"guard fixture dock could not build"):return false
+	for j in 1600:
+		sim.advance(.05)
+		if sim.structures.has(dock) and sim.workers.all(func(w):return w.cell!=dock and dock not in w.path):break
+	if not check(sim.structures.get(dock,{}).get("powered",false) and sim.building_return_value(dock)==Vector2i(8,1) and sim.building_return_error(dock).is_empty(),"guard fixture dock not powered/removable "+str(sim.message)):return false
+	var stock:int=sim.crystals
+	# Synthetic conflict only, not a claim that the M11 map has a stranded worker on water.
+	sim.stranded.append(wet)
+	if not check(sim.request_empty_rider(dock)==Sim.NONE and sim.crystals==stock and sim.parked_vehicles.is_empty(),"occupied rescue tile accepted launch"):return false
+	sim.stranded.erase(wet)
+	if not check(sim.request_empty_rider(dock)==wet and sim.crystals==stock-2,"guard fixture paid hull missing"):return false
+	if not check(sim.building_return_error(dock).contains("катер") and not sim.request_return_building(dock) and sim.structures.has(dock) and sim.parked_vehicles.has(wet),"paid dock improperly removed under empty hull"):return false
+	if not check(sim.request_return_empty_vehicle(wet) and sim.building_return_error(dock).is_empty() and sim.request_return_building(dock),"proper sequential vessel/dock return failed "+str(sim.message)):return false
+	if not check(sim.piles[Vector2i(2,1)].return_crystal==2 and sim.piles[dock].return_crystal==1 and sim.crystals==stock-2,"duplicated/inventory return instead of two physical receipts"):return false
+	print("EMPTY_RIDER_BERTH_GUARDS_OK: rescue tile blocked, paid dock held by hull, separate physical 2+1 crystal piles")
+	return true
 func go():
+	if "guard" in OS.get_cmdline_user_args():
+		if berth_guard():quit(0)
+		return
 	root.size=Vector2i(1280,720)
 	g=Game.instantiate();root.add_child(g);await process_frame;g.set_process(false)
 	var args:=OS.get_cmdline_user_args()
@@ -93,6 +123,8 @@ func go():
 		if not check(Save._prepare(bad).is_empty(),"malformed receipt accepted"):return
 		bad=data.duplicate(true);bad.state.parked_vehicles[PAD].dock_origin=Vector2i(3,8)
 		if not check(Save._prepare(bad).is_empty(),"malformed dock accepted"):return
+		bad=data.duplicate(true);bad.state.stranded.append(PAD)
+		if not check(Save._prepare(bad).is_empty(),"conflicting rescue tile accepted as paid berth"):return
 		print("EMPTY_RIDER_PAID ",stock,"->",g.sim.crystals," crew=",crew," model=",rig.position)
 	else:
 		input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame;g.set_process(false)
@@ -139,7 +171,9 @@ func go():
 			clock_until("actual water crossing",func():return g.sim.workers[index].cell==next and g.sim.workers[index].state=="idle",20.)
 			if not check(g.sim.workers[index].cell==next and g.sim.rapid_rider_manual(index),"actual crossing failed"):return
 			if not check(not g.sim.can_return_vehicle(index),"return from open water accepted"):return
-			key(KEY_F5);print("EMPTY_RIDER_WATER_SAVED ",next)
+			await buy()
+			if not check(g.sim.parked_vehicles.is_empty() and g.sim.crystals==stock and g.sim.workers[index].vehicle=="rapid_rider" and g.sim.workers[index].ferry_home==PAD,"second independent hull purchased over active Rider home berth"):return
+			key(KEY_F5);print("EMPTY_RIDER_WATER_SAVED ",next,"; home berth remains assigned")
 		elif "shore" in args:
 			var index:int=g.sim.workers.find_custom(func(w):return w.vehicle=="rapid_rider")
 			if not check(index>=0 and g.sim.workers[index].cell==Vector2i(5,10) and g.sim.workers[index].get("water_paid_crystals")==2,"cold water save lost"):return

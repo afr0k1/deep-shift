@@ -10,6 +10,7 @@ func go():
  g=Game.instantiate();root.add_child(g);await process_frame
  assert(Campaign.entry("m23",g.completed).unlocked);await launch_row(22)
  assert(g.current_id=="m23" and g.world.view_mode=="top");g.set_process(false);g._process(0.)
+ assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
  var powered:bool="--powered" in OS.get_cmdline_user_args()
  if powered:
   cell(Vector2i(2,8),KEY_3)

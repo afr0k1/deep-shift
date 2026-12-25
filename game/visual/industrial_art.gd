@@ -22,7 +22,57 @@ const BLENDER_MODELS = {
 	"super_teleport": "res://game/assets/super_teleport.glb"
 }
 var blender_cache = {}
+var _refinery_hoppers: Dictionary={}
 var _teleport_foundation_material: ShaderMaterial
+
+func _refinery_hopper_pivot(expanded:bool)->Vector3:
+	return Vector3(0,.33252,-.0975) if expanded else Vector3(0,.326,.105)
+
+# The existing GLB exporter combined the decorative gray hopper with the
+# other material cohort. Split the exact 476 hopper triangles without new
+# geometry, lost normals or a second overlapping mesh. The envelope comes
+# from tools/blender_ore_refinery.py:taper_bin and its authored module scale.
+func _refinery_hopper_partition(arr:Array,expanded:bool)->Dictionary:
+	var minimum:=Vector3(-.235,.331,-.253) if expanded else Vector3(-.183,.325,-.014)
+	var maximum:=Vector3(.235,.513,.056) if expanded else Vector3(.183,.502,.224)
+	var vertices:PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+	var indices:PackedInt32Array=arr[Mesh.ARRAY_INDEX]
+	var inside:=PackedByteArray();inside.resize(vertices.size())
+	for i in vertices.size():
+		var v:=vertices[i]
+		inside[i]=int(v.x>=minimum.x and v.x<=maximum.x and v.y>=minimum.y and v.y<=maximum.y and v.z>=minimum.z and v.z<=maximum.z)
+	var static_indices:=PackedInt32Array();var moving_indices:=PackedInt32Array()
+	for i in range(0,indices.size(),3):
+		var count:=int(inside[indices[i]])+int(inside[indices[i+1]])+int(inside[indices[i+2]])
+		if count==3:
+			moving_indices.append_array(indices.slice(i,i+3))
+		elif count==0:
+			static_indices.append_array(indices.slice(i,i+3))
+		else:
+			# An unexpected revised asset must not produce missing faces.
+			return {"body":arr,"hopper":[]}
+	return {"body":_remap_refinery_surface(arr,static_indices),"hopper":_remap_refinery_surface(arr,moving_indices)}
+
+func _remap_refinery_surface(source:Array,indices:PackedInt32Array)->Array:
+	if indices.is_empty():return []
+	if indices.size()==source[Mesh.ARRAY_INDEX].size():return source
+	var map:= {};var old_vertices:=PackedInt32Array();var output_indices:=PackedInt32Array()
+	for i in indices:
+		if not map.has(i):
+			map[i]=old_vertices.size();old_vertices.append(i)
+		output_indices.append(map[i])
+	var arrays:Array=[];arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_INDEX]=output_indices
+	for slot in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_TEX_UV,Mesh.ARRAY_TEX_UV2,Mesh.ARRAY_COLOR,Mesh.ARRAY_TANGENT]:
+		var old=source[slot]
+		if old==null or old.is_empty():continue
+		var data=old.duplicate();data.resize(0)
+		for i in old_vertices:
+			if slot==Mesh.ARRAY_TANGENT:
+				for j in 4:data.append(old[i*4+j])
+			else:data.append(old[i])
+		arrays[slot]=data
+	return arrays
 
 # Imported Blender models already have one mesh per molded material. Keep
 # their material boundaries and bake the nearly identity scene transforms.
@@ -34,6 +84,7 @@ func _blender(kind: String, powered: bool, level: int) -> ArrayMesh:
 	if not source is PackedScene: return null
 	var root: Node3D = source.instantiate()
 	var baked := ArrayMesh.new()
+	var hopper:=ArrayMesh.new()
 	for part in root.find_children("*","MeshInstance3D",true,false):
 		var basis: Basis = part.transform.basis
 		for i in range(part.mesh.get_surface_count()):
@@ -45,9 +96,8 @@ func _blender(kind: String, powered: bool, level: int) -> ArrayMesh:
 				normals[v] = (basis * normals[v]).normalized()
 			arr[Mesh.ARRAY_VERTEX] = vertices
 			arr[Mesh.ARRAY_NORMAL] = normals
-			baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
-			var material: StandardMaterial3D = part.mesh.surface_get_material(i)
-			if not powered and material.emission_enabled:
+			var material: Material = part.mesh.surface_get_material(i)
+			if not powered and material is StandardMaterial3D and material.emission_enabled:
 				material = material.duplicate()
 				material.emission_enabled = false
 				material.albedo_color = material.albedo_color.darkened(.68)
@@ -56,10 +106,18 @@ func _blender(kind: String, powered: bool, level: int) -> ArrayMesh:
 					_teleport_foundation_material = ShaderMaterial.new()
 					_teleport_foundation_material.shader = FOUNDATION
 					_teleport_foundation_material.set_shader_parameter("grain",FOUNDATION_GRAIN)
-				baked.surface_set_material(baked.get_surface_count()-1,_teleport_foundation_material)
-			else:
+				material=_teleport_foundation_material
+			var parts:Dictionary={"body":arr,"hopper":[]}
+			if kind in ["ore_refinery","ore_refinery_expanded"] and part.name=="light" and not arr[Mesh.ARRAY_INDEX].is_empty():
+				parts=_refinery_hopper_partition(arr,kind=="ore_refinery_expanded")
+			if not parts.body.is_empty():
+				baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,parts.body)
 				baked.surface_set_material(baked.get_surface_count()-1,material)
+			if not parts.hopper.is_empty():
+				hopper.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,parts.hopper)
+				hopper.surface_set_material(hopper.get_surface_count()-1,material)
 	root.free()
+	if hopper.get_surface_count()>0:_refinery_hoppers[cache_key]=hopper
 	blender_cache[cache_key] = baked
 	return baked
 
@@ -355,7 +413,15 @@ func building(kind:String,powered:bool,level:int=1)->Node3D:
 	var authored := _blender(kind,powered,level)
 	if authored != null:
 		model.mesh = authored
-		model.set_meta("pick_extents", authored.get_aabb().size)
+		var bounds:=authored.get_aabb()
+		if _refinery_hoppers.has(key):
+			var pivot:=Node3D.new();pivot.name="RefineryHopper"
+			pivot.position=_refinery_hopper_pivot(kind=="ore_refinery_expanded")
+			var moved:=MeshInstance3D.new();moved.name="HopperMesh";moved.mesh=_refinery_hoppers[key]
+			moved.position=-pivot.position
+			pivot.add_child(moved);model.add_child(pivot)
+			bounds=bounds.merge(moved.mesh.get_aabb())
+		model.set_meta("pick_extents",bounds.size)
 		return model
 	if not cache.has(key):
 		if mats.is_empty(): _materials()

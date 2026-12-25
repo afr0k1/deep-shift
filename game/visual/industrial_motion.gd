@@ -3,7 +3,6 @@ extends RefCounted
 const Geometry = preload("res://game/visual/industrial_art.gd")
 const Y = Vector3.UP
 const Z = Vector3.BACK
-var paused := false
 var _geo = Geometry.new()
 var _cache: Dictionary = {}
 var _vapor_map: ImageTexture
@@ -11,7 +10,6 @@ var _vapor_quad: QuadMesh
 
 
 class Mechanism extends Node3D:
-	var host: RefCounted
 	var kind := ""
 	var rotors: Array[Node3D] = []
 	var powered := false
@@ -22,18 +20,28 @@ class Mechanism extends Node3D:
 	var vapor: Array[MeshInstance3D] = []
 	var vapor_time := 0.0
 
-	func _process(dt: float) -> void:
-		if host.paused or not is_visible_in_tree(): return
+	var last_clock:=0.0
+
+	func pose(seconds:float)->void:
+		# Original rates are per wall second at 1x; integrate the ramp
+		# analytically on the game's .8x simulation time instead.
+		var dt:=maxf(0.,seconds-last_clock)/.8
+		last_clock=seconds
+		if dt<=0. or not is_visible_in_tree():return
 		if not vapor.is_empty() and powered:
-			vapor_time = fmod(vapor_time+dt,2.4)
+			vapor_time=fposmod(vapor_time+dt,2.4)
 			_apply_vapor()
-		var goal := working_speed if powered else 0.0
-		velocity = move_toward(velocity,goal,dt*(9.4 if powered else 7.2))
-		if velocity > 0.001:
-			radians = fmod(radians+velocity*dt,TAU)
+		var goal:=working_speed if powered else 0.
+		var acceleration:=9.4 if powered else 7.2
+		var ramp:=minf(dt,absf(goal-velocity)/acceleration)
+		var distance:=velocity*ramp+.5*signf(goal-velocity)*acceleration*ramp*ramp+goal*(dt-ramp)
+		velocity=move_toward(velocity,goal,dt*acceleration)
+		if distance>0.:
+			radians=fposmod(radians+distance,TAU)
 			_apply_phase()
-		elif not powered:
-			set_process(false)
+
+	func checkpoint()->Dictionary:
+		return {"kind":kind,"powered":powered,"radians":radians,"velocity":velocity,"vapor_time":vapor_time}
 
 	func _apply_phase() -> void:
 		for i in rotors.size():
@@ -51,7 +59,6 @@ class Mechanism extends Node3D:
 		for i in vapor.size():
 			var puff := vapor[i]
 			puff.visible = powered
-			if not powered: continue
 			var age := fposmod(vapor_time/2.4+float(i)/vapor.size(),1.0)
 			var spread := .055+.15*age
 			puff.position = Vector3(sin(i*2.39+age*2.8)*spread,.95+age*.58,-.16+cos(i*2.39+age)*spread)
@@ -61,26 +68,30 @@ class Mechanism extends Node3D:
 			mat.albedo_color = Color(.43,.88,.40,opacity)
 
 
-func attach(model: Node3D, kind: String, powered: bool, cell: Vector2i, previous: Node3D = null) -> Node3D:
+func attach(model: Node3D, kind: String, powered: bool, cell: Vector2i, previous: Node3D = null, clock:=0.0, restored:Dictionary={}) -> Node3D:
 	if kind not in ["power_station","support_station","tool_store"]:
 		return null
 	var existing := model.get_node_or_null("IndustrialMotion") as Mechanism
 	if existing != null:
+		existing.pose(clock)
 		existing.powered = powered
 		existing._apply_vapor()
-		existing.set_process(powered or existing.velocity>.001)
 		return existing
 	if _geo.mats.is_empty(): _geo._materials()
 	var rig := Mechanism.new()
 	rig.name = "IndustrialMotion"
-	rig.host = self
 	rig.kind = kind
 	rig.powered = powered
+	rig.last_clock=clock
 	rig.radians = TAU*float(posmod(cell.x*37+cell.y*73,97))/97.0
 	if previous is Mechanism and previous.kind == kind:
 		rig.radians = previous.radians
 		rig.velocity = previous.velocity
 		rig.vapor_time = previous.vapor_time
+	elif restored.get("kind")==kind and restored.get("powered")==powered:
+		rig.radians=restored.radians
+		rig.velocity=restored.velocity
+		rig.vapor_time=restored.vapor_time
 	match kind:
 		"power_station":
 			rig.working_speed = 2.45
@@ -103,7 +114,6 @@ func attach(model: Node3D, kind: String, powered: bool, cell: Vector2i, previous
 	model.add_child(rig)
 	rig._apply_phase()
 	rig._apply_vapor()
-	rig.set_process(powered or rig.velocity>.001)
 	return rig
 
 func _attach_vapor(rig: Mechanism) -> void:

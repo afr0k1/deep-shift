@@ -103,6 +103,11 @@ static func heavy_drill_real_seconds(profile:int, vehicle:String, terrain:String
 static func uses_selective_hand_drilling(profile: int) -> bool:
 	return profile in [VEHICLES_AND_SOFT_ROCK, SOFT_ROCK_ONLY, VEHICLES_AND_AUTHORED_DRILLING, AUTHORED_DRILLING_ONLY, SEAMS_AND_LOOSE_ROCK, VEHICLES_AND_LOOSE_WALL, LOOSE_WALL_ONLY,HOT_STUFF_HEAVY]
 
+# A shared explicit hand job can use only an already calibrated ordinary
+# wall. Do not assign new timings to legacy/mineral/staged/special targets.
+static func supports_assisted_hand_drilling(profile:int,terrain:String="wall")->bool:
+	return terrain in ["dirt","wall"] and (profile==STANDARD or uses_selective_hand_drilling(profile)) and hand_drill_real_seconds(profile,terrain,false)>0.
+
 static func hand_drill_real_seconds(profile: int, terrain: String, staged: bool) -> float:
 	if profile==VEHICLE_TRAINING and terrain=="dirt":return DIRT_SECONDS
 	if staged and profile in [STANDARD, SEAMS_ONLY, SEAMS_AND_LOOSE_ROCK]:

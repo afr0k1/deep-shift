@@ -28,6 +28,11 @@ func create(occupied: bool = true) -> Node3D:
 	var beam := _part(root,"BeamEmitter",_mesh("head"))
 	beam.position = Vector3(0,.499,.323)
 	_mark(beam,"BeamOrigin",Vector3(0,.391,.412))
+	var secondary:=_part(root,"BeamEmitterSecondary",_mesh("head"))
+	secondary.position=Vector3(.25,.499,.323)
+	secondary.scale=Vector3.ONE*.62
+	_mark(secondary,"BeamOriginSecondary",Vector3(0,.391,.412))
+	secondary.hide()
 	var seat_point := Vector3(0,.598,-.343)
 	_mark(root,"Seat",seat_point)
 	var rider := Miner.instantiate() as Node3D

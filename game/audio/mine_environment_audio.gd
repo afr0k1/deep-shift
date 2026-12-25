@@ -1,8 +1,8 @@
 extends RefCounted
 ## Pure audio source selection. A real powered structure or revealed
 ## water/lava tile owns a location; sound cannot reveal concealed geology.
-const CUES := ["base_power_loop","base_air_loop","base_refinery_loop","base_scan_loop",
-	"cavern_water_loop","cavern_lava_loop"]
+const STRUCTURE_CUES:=["base_power_loop","base_air_loop","base_refinery_loop","base_scan_loop"]
+const CUES := STRUCTURE_CUES+["cavern_water_loop","cavern_lava_loop"]
 const TARGET_GAIN := {"base_power_loop":.39,"base_air_loop":.34,"base_refinery_loop":.58,
 	"base_scan_loop":.30,"cavern_water_loop":.38,"cavern_lava_loop":.38}
 
@@ -39,7 +39,7 @@ func sample(sim, camera: Camera3D) -> Dictionary:
 			"ore_refinery":
 				if casting.has(cell): cue = "base_refinery_loop"
 		if cue.is_empty(): continue
-		_add(groups,cue,Vector3(cell.x,.42,cell.y),camera,center)
+		_add(groups,cue,Vector3(cell.x,.42,cell.y),camera,center,cell)
 	# Count neither the area nor the number of tiles as extra loudness.
 	# Nearby parts determine pan and intensity, but a large lake is still one bed.
 	var changed:bool=sim.get_instance_id()!=_map_id or sim.fog_enabled!=_fog or sim.cells!=_terrain or (sim.fog_enabled and sim.revealed!=_known)
@@ -67,7 +67,7 @@ func sample(sim, camera: Camera3D) -> Dictionary:
 		rec.level = TARGET_GAIN[cue] * strength
 	return groups
 
-func _add(groups:Dictionary,cue:String,point:Vector3,camera:Camera3D,center:Vector2)->void:
+func _add(groups:Dictionary,cue:String,point:Vector3,camera:Camera3D,center:Vector2,site:=Vector2i(-1,-1))->void:
 	if not camera.is_position_in_frustum(point):return
 	var screen:=camera.unproject_position(point)
 	var edge:=maxf(absf(screen.x-center.x)/center.x,absf(screen.y-center.y)/center.y)
@@ -80,3 +80,9 @@ func _add(groups:Dictionary,cue:String,point:Vector3,camera:Camera3D,center:Vect
 	record.sum+=screen*weight
 	record.weight+=weight
 	record.strongest=maxf(record.strongest,weight)
+
+	# Liquid beds deliberately remain aggregated as an area, unlike small
+	# individual machines. Keep their cached records byte-for-byte unchanged.
+	if site!=Vector2i(-1,-1):
+		if not record.has("sites"):record.sites={}
+		record.sites[site]={"position":screen,"weight":weight}

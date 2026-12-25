@@ -1,0 +1,12 @@
+# Slug animation pauses and power-outage contact
+
+The English PC manual printed p.79 describes the Slimy Slug creature; the original Windows gameplay shows slugs approaching the base and draining powered buildings. The current Deep Shift game already implements temporary network interruption; this change does not invent an exact retail drain count or alter resource costs/threat timing.
+
+The slug model's body, feelers, siphon and charged-material emission now use active simulation time. The previously wall-clock-driven shader has an explicit sim_time uniform. Movement state is based on the authoritative retained route/action; repeated renders of the same tick do not reset a crawling slug to idle. Network drain markers also use the same active clock, with motes settling only during the final part of the actual outage. The original outage duration, slug selection, movement, stock thresholds, terrain and energy balance are unchanged.
+
+## Verification
+
+- Same actual real M23 cold slot compared in previous immutable source and successor. Previous source at paused simulation time 36.7 changed slug mantle transform by .011 and mote height by .208 after .30s wall time. This is measured in scene nodes, not a raster image.
+- Actual authored M23 starts with 3 charged crystals, 8 ore; builds powered generator, fence, and mines ordinary revealed seams. No stock or RNG injection in this branch. Natural slug reaches the generator when warehouse stock is 11, outage starts at 5.0 active simulation seconds. New source pauses through actual Escape menu; .30s wall wait and eight redraws preserve body/head/siphon, spark, shader uniform and ring/mote transform exactly. Actual menu Save, separate process Continue reproduces the same saved pose/clock and drain. On resumed simulation, moving slug repeated same-tick redraw is invariant, motes physically shrink before recovery and generator comes back at the original 5.0 active simulation seconds with 11 stored crystals.
+- Previous M23 deterministic powered south full route still reaches 45/45, 43 total delivered plus starting stock, standard 150 fixed-step outage remains. Original slug practice and repellent movement/return and stock threshold/migration tests pass.
+- 33/33 internal mission scenarios, 48/48 archived saves, 36 vehicle rail cases, 18 responsive HUD cases. Actual Godot headless; shader uniform values and node transforms verified, not native Windows or raster rendering. No music or sound changes.

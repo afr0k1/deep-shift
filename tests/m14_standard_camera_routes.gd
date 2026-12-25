@@ -5,6 +5,7 @@ func go():
  assert(Campaign.entry("m14",g.completed).unlocked)
  await launch_row(13)
  g.set_process(false);g._process(0.)
+ assert(g.current_id=="m14" and g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
  var late := "--late" in OS.get_cmdline_user_args()
  if late:
   clock_until("lava closes west exit",func():return g.sim.cells[Vector2i(2,10)]=="lava",30.)

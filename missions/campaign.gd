@@ -51,8 +51,8 @@ const LEGACY_T07 := {
 const PLAYABLE = {
 	"m01": {
 		"objective": "Откройте проход к складу и накопите 5 кристаллов.",
-		"collect_piles": true, "goal": 5, "stored_crystal_goal": true,
-		"fog": true, "classic_spider_slip": true, "spider_cell": Vector2i(4,3), "allowed_modes": ["dig", "collect"],
+		"collect_piles": true, "goal": 5, "stored_crystal_goal": true, "strict_tools": true, "auto_field_tools": true, "field_belt": true,
+		"fog": true, "classic_spider_slip": true, "spider_cell": Vector2i(4,3), "reinforcements_enabled": true, "allowed_modes": ["dig", "collect", "request_reinforcement"],
 		"briefing": "Склад к северу. Найдите рыхлую породу и пробурите её.",
 		"rows": ["SSSSSSSSSSSSSSSSSSSSSS",
 				"S...B....SSS.......LLS",
@@ -69,10 +69,10 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m02": {
-		"share_builder_with_collection": true,
+		"share_builder_with_collection": true, "strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Улучшите склад, проложите путь, постройте и улучшите телеплощадку. Затем подключите электростанцию.",
 		"collect_piles": true, "goal": 0, "ore": 30, "classic_building_return": true, "classic_power": true, "staged_build": true, "construction_barrier_delivery": true, "require_building": "power_station", "require_road": true,
-		"allowed_modes": ["dig", "road", "power_station", "teleport_pad", "upgrade", "collect"],
+		"reinforcements_enabled": true, "allowed_modes": ["dig", "road", "power_station", "teleport_pad", "upgrade", "collect", "request_reinforcement"],
 		"fog": true, "survey_seams": [PATH_TO_POWER_GATE], "excavation_deposits":[PATH_TO_POWER_GATE],
 		"initial_piles": [{"cell": Vector2i(4,3), "ore": 8}, {"cell": PATH_TO_POWER_RESERVE, "ore": 12, "crystal": 2}],
 		"field_intro": "Цель: запитать электростанцию.",
@@ -83,8 +83,8 @@ const PLAYABLE = {
 	},
 	"m03": {
 		"objective": "Накопите на складе 5 кристаллов.",
-		"goal": 5, "stored_crystal_goal": true, "allowed_modes": ["dig", "reinforce"], "landslide_cell": Vector2i(6,4),
-		"landslide_source": Vector2i(6,3), "excavation_rubble": true,
+		"goal": 5, "stored_crystal_goal": true, "reinforcements_enabled": true, "allowed_modes": ["dig", "reinforce", "request_reinforcement"], "landslide_cell": Vector2i(6,4),
+		"landslide_source": Vector2i(6,3), "excavation_rubble": true, "strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"collapse_sources": [{"source": Vector2i(6,3), "target": Vector2i(6,4), "delay": 3.6, "interval": 7.0, "bursts": 2}],
 		"briefing": "Коридор осыпается, а щебень замедляет носильщиков. Можно укрепить стену или расчистить завал, но для победы достаточно запаса в пять кристаллов.",
 		"rows": ["SSSSSSSSSSSSSSS", "S....SS...C...S", "S.W..SS.O.....S",
@@ -93,7 +93,7 @@ const PLAYABLE = {
 	},
 	"m04": {
 		"objective": "Подключите станцию жизнеобеспечения, пока не закончился воздух.",
-		"goal": 0, "classic_building_return": true, "collect_piles": true, "oxygen_seconds": 85.0, "oxygen_economy": true, "reinforcements_enabled": true, "require_building": "support_station", "staged_build": true,
+		"goal": 0, "strict_tools": true, "auto_field_tools": true, "field_belt": true, "classic_building_return": true, "collect_piles": true, "oxygen_seconds": 85.0, "oxygen_economy": true, "reinforcements_enabled": true, "voluntary_evacuation": true, "require_building": "support_station", "staged_build": true,
 		"ore": 5, "crystals": 2, "briefing": "Постройте электростанцию, затем станцию жизнеобеспечения. Шахтёры доставят материалы со склада. Добыча не нужна. С подкреплением воздух будет убывать быстрее.",
 		"rows": ["SSSSSSSSSSSSSS", "S..O...#C....S", "S.W....#..C..S",
 				"S.B....#.....S", "S.W....#...C.S", "S......#.....S",
@@ -124,10 +124,11 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m06": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Обучите подрывника и водителя. Верните найденный Small Digger к штабу.",
 		"goal": 0, "require_blast": true, "recover_cell": Vector2i(10,3), "recover_to_base": true,
 		"strict_explosives_training": true, "strict_driver": true, "collect_piles": true, "staged_build": true,
-		"allowed_modes": ["dig", "dynamite", "collect", "upgrade", "train_explosives", "support_station", "train_driver"], "fog": true,
+		"reinforcements_enabled": true, "allowed_modes": ["dig", "dynamite", "collect", "upgrade", "train_explosives", "support_station", "train_driver", "request_reinforcement"], "fog": true,
 		"initial_structures": [{"cell": Vector2i(1,3), "kind": "power_station"}],
 		"initial_piles": [{"cell": Vector2i(3,3), "ore": 20}, {"cell": Vector2i(2,4), "crystal": 2}],
 		"briefing": "У склада лежат материалы, электростанция уже подключена. Улучшите склад (7) и обучите подрывника. Вскройте твёрдую стену (9). Постройте станцию воздуха рядом со складом и обучите водителя: только он отведёт найденный Small Digger к штабу.",
@@ -136,6 +137,7 @@ const PLAYABLE = {
 	},
 	"m07": preload("res://missions/search_n_rescue.gd").DATA,
 	"m08": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Вскройте три отсека и найдите троих шахтёров до исчерпания воздуха.",
 		"goal": 0, "rescue_goal": 3, "staged_build": true, "oxygen_seconds": 82.0, "fog": true, "ore": 5, "crystals": 2,
 		"briefing": "Трое пропавших находятся в разных отсеках. Можно быстро вскрыть проходы либо потратить стартовый запас на электростанцию и жизнеобеспечение.",
@@ -184,6 +186,7 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m10": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Найдите заброшенный склад инструментов и накопите 15 кристаллов.",
 		"collect_piles": true, "goal": 15, "stored_crystal_goal": true, "strict_explosives_training": true,
 		"hq_cell": Vector2i(25,14), "hq_tool_store": true,
@@ -209,6 +212,7 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m11": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Накопите на складе 15 кристаллов до исчерпания воздуха.",
 		"collect_piles": true, "goal": 15, "stored_crystal_goal": true, "oxygen_seconds": 130.0, "fog": true, "ore": 15, "crystals": 0, "strict_sailor": true,
 		"initial_structures": [{"cell": WATER_LOT_FAR_DOCK, "kind": "docks"}],
@@ -232,6 +236,7 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m12": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Накопите на складе 20 кристаллов до исчерпания воздуха.",
 		"goal": 20, "stored_crystal_goal": true, "oxygen_seconds": 150.0, "fog": true, "ore": 6, "crystals": 4,
 		"vehicle_parking": true,
@@ -255,6 +260,8 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m13": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
+		"defense_alert_enabled": true, "field_defense": true, "field_pusher": true, "field_guard_duty": true,
 		"objective": "Накопите на складе 20 кристаллов, пока есть воздух.",
 		"goal": 20, "stored_crystal_goal": true, "reinforcements_enabled": true, "oxygen_seconds": 165.0, "fog": true, "ore": 6, "crystals": 2, "collect_piles": true, "monster_delay": 14.0,
 		"population_slug_den": Vector2i(7,8),
@@ -277,6 +284,7 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m14": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Уйдите от наступающей лавы и накопите на складе 20 кристаллов.",
 		"goal": 20, "stored_crystal_goal": true, "collect_piles": true, "oxygen_seconds": 145.0, "fog": true, "ore": 5, "crystals": 0, "erosion_seconds": 3.0, "erosion_road_bonus": 3.0, "monster_kind": "lava", "monster_delay": 18.0,
 		"briefing": "ЛКМ: рамка. ПКМ: на восток. Выведите пятерых, пока лава не перекрыла короткий выход. Если опоздали, пробейте рыхлую стену справа. Вскройте перемычки к штабу и берегите добычу от лавовых монстров.",
@@ -301,9 +309,10 @@ const PLAYABLE = {
 	},
 	"m15": preload("res://missions/ice_spy.gd").DATA,
 	"m16": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Соедините две группы шахтёров и накопите на складе 25 кристаллов.",
 		"goal": 25, "stored_crystal_goal": true, "fog": true, "collect_piles": true,
-		"food_enabled": true, "food_seconds": 210.0, "battery_mode": true, "charge_seconds": 14.0, "recharge_cells": [Vector2i(5,8)], "ore": 29, "crystals": 7,
+		"food_enabled": true, "food_seconds": 210.0, "field_building_return": true, "battery_mode": true, "charge_seconds": 14.0, "recharge_cells": [Vector2i(5,8)], "ore": 29, "crystals": 7,
 		"briefing": "По трое шахтёров с каждой стороны завала. Дальняя группа может бурить и откалывать залежи, но не может доставить кристаллы через сплошную породу. Вскройте один из двух проходов в разделительной стене. У штаба есть зарядная жила. На складе есть запас для геологического центра. Подайте питание и улучшите станцию жизнеобеспечения до II уровня: сканер покажет скрытые залежи к северу, не открывая пещеру.",
 		"rows": ["SSSSSSSSSSSSSSSSSSSSSSSSSSSS",
 				"S.O.S.....S..S.............S",
@@ -324,6 +333,7 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m17": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"classic_lava_meal": true,
 		"objective": "Накопите 30 кристаллов, пока есть воздух. Берегите запас от лавовых монстров.",
 		"goal": 30, "stored_crystal_goal": true, "oxygen_seconds": 200.0, "fog": true, "ore": 7, "crystals": 2, "collect_piles": true, "monster_kind": "lava",
@@ -352,6 +362,8 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m18": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
+		"defense_alert_enabled": true, "field_alarm_only": true,
 		"objective": "Накопите на складе 35 кристаллов. При необходимости перерабатывайте руду в строительные блоки.",
 		"goal": 35, "stored_crystal_goal": true, "oxygen_seconds": 125.0, "fog": true,
 		"ore": 6, "crystals": 2, "collect_piles": true, "monster_kind": "lava", "monster_delay": 16.0,
@@ -388,6 +400,7 @@ const PLAYABLE = {
 	},
 	"m19": preload("res://missions/fire_n_water.gd").DATA,
 	"m20": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"objective": "Доберитесь до скрытого штаба до исчерпания воздуха. Кристаллы собирать не нужно.",
 		"goal": 0, "hq_cell": Vector2i(26,14), "oxygen_seconds": 105.0, "fog": true, "allowed_modes": ["dig", "dynamite", "collect"], "collect_piles": true, "monster_kind": "rock", "monster_delay": 16.0,
 		"cargo_carrier_cell": Vector2i(23,14),
@@ -418,6 +431,7 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m21": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 		"vehicle_parking": true, # Original land-based Scout parking is now available in the flight mission.
 		"objective": "Накопите на складе 40 кристаллов из ледяных галерей.",
 		"goal": 40, "stored_crystal_goal": true, "oxygen_seconds": 80.0, "oxygen_economy": true,
@@ -452,6 +466,8 @@ const PLAYABLE = {
 	},
 	"m22": preload("res://missions/lake_of_fire.gd").DATA,
 	"m23": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
+		"defense_alert_enabled": true, "field_defense": true, "field_pusher": true, "field_guard_duty": true,
 		"objective": "Накопите на складе 45 энергокристаллов.",
 		"goal": 45, "stored_crystal_goal": true, "fog": true, "ore": 8, "crystals": 3, "collect_piles": true, "monster_kind": "rock", "monster_delay": 18.0, "slug_drain_seconds": 5.0,
 		"stock_slug_dens": [Vector2i(2,3), Vector2i(11,9), Vector2i(22,13)],
@@ -478,6 +494,8 @@ const PLAYABLE = {
 				"SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS"],
 	},
 	"m24": {
+		"strict_tools": true, "auto_field_tools": true, "field_belt": true,
+		"defense_alert_enabled": true, "field_alarm_only": true,
 		"classic_grinder_delivery": true,
 		"classic_digger_upgrades": true,
 		"classic_truck_upgrades": true,
@@ -728,6 +746,38 @@ const CRUSHER_PRACTICE := {
 		"S.B....H..HC...S", "S.W....SSSSSSSSS", "S......SSSSSSSSS", "SSSSSSSSSSSSSSSS"],
 }
 
+
+# Authored logistics exercise, separate from the eight retail training entries.
+const CARRIER_PRACTICE_ID := "t13"
+const CARRIER_PRACTICE_EXIT := Vector2i(14,5)
+const CARRIER_PRACTICE_SUPPORT := Vector2i(5,4)
+const CARRIER_PRACTICE_SUPER := Vector2i(7,4)
+const CARRIER_PRACTICE_DOCK := Vector2i(9,5)
+const CARRIER_PRACTICE := {
+	"objective": "Переправьте шахтёра на Cargo Carrier и доведите его до метки на дальнем берегу.",
+	"briefing": "Соберите руду и кристаллы. Постройте и улучшите станцию воздуха и супертелепорт. Постройте доки у воды, закажите пустой Cargo Carrier за четыре кристалла и назначьте моряка. Выберите шахтёра на соседнем берегу, затем паром и «Погрузить». ПКМ — переправа и высадка. Можно перевезти также малую машину без груза.",
+	"goal": 0, "move_goal_cell": CARRIER_PRACTICE_EXIT,
+	"collect_piles": true, "auto_collect": false, "fog": true, "strict_driver": true, "strict_sailor": true,
+	"vehicle_parking": true, "docks_footprint_enabled": true, "ore": 12, "crystals": 10,
+	"allowed_modes": ["dig", "collect", "road", "support_station", "upgrade", "super_teleport", "docks", "vehicle_empty_carrier", "train_sailor", "vehicle_empty_truck", "vehicle_truck", "train_driver", "power_station", "teleport_pad"],
+	"initial_structures": [
+		{"cell": Vector2i(2,5), "kind": "power_station"},
+		{"cell": Vector2i(4,4), "kind": "teleport_pad"},
+	],
+	"initial_piles": [{"cell": Vector2i(2,3), "ore": 30}, {"cell": Vector2i(5,3), "ore": 15}, {"cell": Vector2i(6,2), "crystal": 4}],
+	"rows": ["SSSSSSSSSSSSSSSSS",
+		"S.........~~~...S",
+		"S.........~~~...S",
+		"S.........~~~...S",
+		"S..W......~~~...S",
+		"S..BRRRRR.~~~...S",
+		"S..W.W....~~~...S",
+		"S.W.......~~~...S",
+		"S.........~~~...S",
+		"S.........~~~...S",
+		"SSSSSSSSSSSSSSSSS"],
+}
+
 static func catalog(completed: Array) -> Array:
 	var entries: Array = []
 	var titles: Array = []
@@ -778,18 +828,20 @@ static func tempo_for_mission(id: String) -> int:
 		return PcTempo.LOOSE_WALL_ONLY
 	if id == "m19":
 		return PcTempo.VEHICLES_AND_LOOSE_WALL
-	if id == "t04":
+	if id in ["t04", CARRIER_PRACTICE_ID]:
 		return PcTempo.VEHICLES_ONLY
 	return PcTempo.LEGACY
 
 static func mission(id: String) -> Dictionary:
-	var practice: Dictionary = {SLUG_PRACTICE_ID: SLUG_PRACTICE, DRILL_RELAY_PRACTICE_ID: DrillRelay.DATA, POWER_RESERVE_PRACTICE_ID: POWER_RESERVE_PRACTICE, POWER_PRACTICE_ID: POWER_PRACTICE, ADVANCED_PRACTICE_ID: ADVANCED_PRACTICE, LASER_PRACTICE_ID: LASER_PRACTICE, BELT_PRACTICE_ID: BELT_PRACTICE, CRUSHER_PRACTICE_ID: CRUSHER_PRACTICE}.get(id, {})
+	var practice: Dictionary = {SLUG_PRACTICE_ID: SLUG_PRACTICE, DRILL_RELAY_PRACTICE_ID: DrillRelay.DATA, POWER_RESERVE_PRACTICE_ID: POWER_RESERVE_PRACTICE, POWER_PRACTICE_ID: POWER_PRACTICE, ADVANCED_PRACTICE_ID: ADVANCED_PRACTICE, LASER_PRACTICE_ID: LASER_PRACTICE, BELT_PRACTICE_ID: BELT_PRACTICE, CRUSHER_PRACTICE_ID: CRUSHER_PRACTICE, CARRIER_PRACTICE_ID: CARRIER_PRACTICE}.get(id, {})
 	var data: Dictionary = (practice if not practice.is_empty() else PLAYABLE.get(id, {})).duplicate(true)
 	if not data.is_empty():
 		data["work_tempo"] = tempo_for_mission(id)
 	return data
 
 static func entry(id: String, completed: Array) -> Dictionary:
+	if id == CARRIER_PRACTICE_ID:
+		return {"id": id, "title": "Практика: грузовой паром", "kind": "practice", "tier": 0, "ready": true, "unlocked": true, "objective": CARRIER_PRACTICE.objective, "briefing": CARRIER_PRACTICE.briefing}
 	if id == SLUG_PRACTICE_ID:
 		return {"id":id, "title":"Практика: слизни", "kind":"practice", "tier":0, "ready":true, "unlocked":true,
 			"objective":SLUG_PRACTICE.objective, "briefing":SLUG_PRACTICE.briefing}
