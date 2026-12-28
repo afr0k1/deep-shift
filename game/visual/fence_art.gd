@@ -122,3 +122,22 @@ func fence(powered: bool) -> Node3D:
 			segment.basis = Basis.looking_at(-span.normalized()).scaled_local(segment.scale)
 	return root
 
+
+# Static low-current field, separate from the on-contact discharge.
+func field_span(start:Vector3,finish:Vector3)->Node3D:
+	var root:=Node3D.new();var prev:=start
+	for i in range(1,6):
+		var next:=start.lerp(finish,i/5.)+Vector3.UP*([0.,.016,-.012,.013,-.009,0.][i] as float)
+		var d:=next-prev
+		var part:=_piece(root,(prev+next)*.5,Vector3(.013,.013,d.length()+.003),"67bac9",false,true)
+		part.basis=Basis.looking_at(-d.normalized()).scaled_local(part.scale)
+		prev=next
+	return root
+
+# Fold the existing dark game model into a bundle in the miner's arms.
+func carried_section()->Node3D:
+	var kit:=fence(false)
+	for part:Node3D in kit.get_children():
+		part.position.x-=signf(part.position.x)*.255
+		part.position.y-=.26
+	return kit

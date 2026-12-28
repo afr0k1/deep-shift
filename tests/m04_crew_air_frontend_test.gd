@@ -140,14 +140,14 @@ func _test() -> void:
 	assert(game.current_id=="m19" and not game.sim.oxygen_economy and game.sim.oxygen_rate()==-1.0)
 	game.hud.menu_requested.emit()
 	game.menu.mission_selected.emit("m13")
-	assert(game.current_id=="m13" and game.sim.reinforcements_enabled and not game.sim.oxygen_economy)
+	assert(game.current_id=="m13" and game.sim.reinforcements_enabled and game.sim.oxygen_economy and game.sim.oxygen_rate()==-1.0)
 	act("dig",game.sim.base)
 	assert(game.hud._reinforcement_button.visible)
 	var previous_size: int=game.sim.workers.size()
 	game.hud._reinforcement_button.pressed.emit()
 	step(1.2)
-	assert(game.sim.workers.size()==previous_size+1 and game.sim.oxygen_rate()==-1.0)
-	print("M04_SCOPE_GUARDS_OK m21 general /7; m19 unchanged; m13 reinforcement still flat")
+	assert(game.sim.workers.size()==previous_size+1 and is_equal_approx(game.sim.oxygen_rate(),-1.2))
+	print("M04_SCOPE_GUARDS_OK m21 general /7; m19 unchanged; m13 uses its own five-person baseline")
 	quit()
 
 func step(delta: float) -> void:

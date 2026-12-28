@@ -206,7 +206,10 @@ func _test() -> void:
 	contacts=game.sim.geology_contacts()
 	game.sim.request_dismount(index)
 	var parked:Dictionary=game.sim.parked_vehicles[Vector2i(21,5)]
-	assert(parked.upgraded and parked.engine_upgraded and parked.vehicle_scanner and game.sim.geology_contacts().is_empty())
+	# Modern M24 keeps a powered scanner live on the parked Truck. The
+	# historical fixture below still checks that old equipment stays old.
+	assert(not contacts.is_empty() and parked.upgraded and parked.engine_upgraded and parked.vehicle_scanner)
+	assert(game.sim.parked_survey_radius(Vector2i(21,5))==4 and game.sim.geology_contacts()==contacts)
 	game.hud.save_requested.emit();assert(Save.read_slot().version==Save.LAVA_MEAL_VERSION)
 	game.hud.menu_requested.emit();game.menu.continue_requested.emit()
 	game._process(0.0)

@@ -16,6 +16,22 @@ func input_click(p:Vector2):
 func key(code:Key):
 	for down in [true,false]:
 		var e:=InputEventKey.new();e.keycode=code;e.physical_keycode=code;e.pressed=down;root.push_input(e,true)
+func click_worker_pixel(i:int)->bool:
+	key(KEY_1)
+	var m:Node3D=g.world.miners[i]
+	for view in 10:
+		g.world.render(g.sim,0.)
+		var center:Vector2=g.world.cam.unproject_position(m.global_position+Vector3.UP*.38)
+		for y in range(-24,25,2):
+			for x in range(-20,21,2):
+				var at:=center+Vector2(x,y)
+				if not Rect2(Vector2(10,12),Vector2(root.size)-Vector2(20,24)).has_point(at):continue
+				g.world._pick(at)
+				if g.world._pick_miner(at,g.world._pick_distance_sq)==i:
+					input_click(at)
+					if g._selected_miner==i:return true
+		key(KEY_Q)
+	return false
 func screen_cell(c:Vector2i)->Vector2:
 	for lift in [1.50,.9,.45,.2,.04]:
 		for z in [0.,.26,-.26]:
@@ -56,7 +72,7 @@ func shot(title:String):
 	if not captures:return
 	await process_frame;await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[-1]+"/"+title+".png")
-func launch_row(i:int):
+func launch_row(i:int,fresh:bool=false):
 	if g.menu._page != "mission":
 		var campaign_button:Button
 		for node in g.menu._content.get_children():
@@ -69,4 +85,9 @@ func launch_row(i:int):
 		key(KEY_DOWN if current < i else KEY_UP);await process_frame
 	input_click(g.menu._rows[i].get_global_rect().get_center());await process_frame
 	var launch:Button=g.menu._rows[i].get_node(g.menu._rows[i].focus_neighbor_right)
+	if fresh and launch.text=="Продолжить":
+		# The row's primary action resumes its own checkpoint. For a test
+		# explicitly requesting a fresh game, use the adjacent real button.
+		launch=launch.get_node(launch.focus_neighbor_right)
+		assert(launch.text=="Начать заново")
 	assert(not launch.disabled);input_click(launch.get_global_rect().get_center());await process_frame

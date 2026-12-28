@@ -58,6 +58,7 @@ func _test() -> void:
 	_move(game,0,Vector2i(26,14),80)
 	assert(game.sim.finished and game.sim.recovered_hq and game.sim.workers[0].vehicle == "small_truck"
 		and game.sim.delivered_crystals == 0 and game.sim.parked_vehicles.has(parked_digger))
+	if "report" in OS.get_cmdline_user_args() or "report-before" in OS.get_cmdline_user_args():await preload("res://tests/support/expedition_story_checks.gd").show(self,game,"truck")
 	print("CARRIER_TRUCK_FRONTEND_OK: found and boarded a real truck, crossed, continued and unloaded")
 	quit(0)
 

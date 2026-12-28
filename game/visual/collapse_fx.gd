@@ -3,11 +3,13 @@ extends RefCounted
 ## and animated dust. Here the fragments are authored, visual-only, and driven
 ## by the simulation clock rather than real-world time.
 const CAVERN := preload("res://game/visual/cavern_art.gd")
+const CRYSTAL := preload("res://game/visual/classic_energy_crystal_art.gd")
 const DUST := preload("res://game/visual/collapse_dust.gdshader")
 const STONE := preload("res://game/visual/rock_fragment.gdshader")
 const STRATA := preload("res://game/visual/cave_stone.png")
 const LIFETIME := 2.25
 var _stones: Array[Mesh] = []
+var _crystal_seam_chip:Mesh
 var _dust_quad := QuadMesh.new()
 var _materials := {}
 
@@ -46,13 +48,19 @@ func burst(origin: Vector3, landing: Vector3, seed: int, mode := "slide", geolog
 	# Keep the ordinary rock biome's loose face, its flying slabs and its
 	# contact dust on the same weathered clay palette. Other tools and strata
 	# retain their own materials, including ice and volcanic fragments.
-	var surface := "loose_face" if geology=="wall" and mode=="wall" else geology
+	var crystal_yield:bool=mode=="seam" and geology=="crystal"
+	var surface := "wall" if crystal_yield else ("loose_face" if geology=="wall" and mode=="wall" else geology)
 	var material := _stone_material(surface)
+	if crystal_yield and _crystal_seam_chip==null:_crystal_seam_chip=CRYSTAL.build_shard()
 	var count := 34 if mode == "wall" else (23 if mode == "slide" else (7 if mode=="shovel" else (4 if mode=="hammer" else 10)))
 	for i in count:
 		var rock := MeshInstance3D.new()
-		rock.mesh = _stones[i%_stones.size()]
-		rock.material_override = material[i%material.size()]
+		if crystal_yield and i<4:
+			rock.mesh=_crystal_seam_chip
+			rock.name="CrystalShard%d"%i
+		else:
+			rock.mesh = _stones[i%_stones.size()]
+			rock.material_override = material[i%material.size()]
 		rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if i < 12 and mode != "seam" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		fx.add_child(rock)
 		rock.hide()

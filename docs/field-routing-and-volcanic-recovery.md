@@ -12,6 +12,8 @@ In the [original Frozen Frenzy at 3:34:00](https://youtu.be/2jQ93-cdJeY?t=12840)
 
 ## Back to Basics (M23)
 
+Historical route measurements below predate finite crew air. For the fresh and saved behaviors, see [Back to Basics air](back-to-basics-air.md).
+
 In the [original at 8:40:50](https://youtu.be/2jQ93-cdJeY?t=31250) a creature emerges from a hole and [at 8:45:10](https://youtu.be/2jQ93-cdJeY?t=31510) the base is illuminated; the footage does not establish exact rates. Two actual 1280×720 game routes with an earned unlock and mapped knowledge. North without a station and south with a station both finished at 45 in the store. A station makes a meaningful difference: a real slug outage occurred on the powered route and not the unpowered one. Save, leave and return restored workers, material piles, slug timers and stock at 21. Across native runs roughly 97–102 s north and 151–154 s south, not retail timings. No claim a boss is required or every alternate route was tested.
 
 A genuine saved M23 also exposed that on restarting the application the enabled Continue button was not selected. The title now chooses its default *after* reading the available slot. Enter on a genuinely saved M23 opens it with the original tick, resource and encounter state. Enter with no save opens M01. A selectable mission checkpoint is not substituted for the currently saved slot.

@@ -29,6 +29,9 @@ const CLOCK_RATE := 0.80
 const DIRT_SECONDS := 4.0
 const LOOSE_SECONDS := 8.0
 const SEAM_BATCH_SECONDS := 10.0
+# A four-release true seam, unlike a single ordinary crystal host.
+# Secondary PC reference: approximate 32s bare / 16s drill-upgraded total.
+const DIGGER_SEAM_BATCH_SECONDS := 8.0
 # Authored non-seam ore/crystal hosts do not use the four-drop seam recipe.
 const MINERAL_HOST_SECONDS := 4.0
 # Art cadence only; does not decide when a wall breaks or resources drop.

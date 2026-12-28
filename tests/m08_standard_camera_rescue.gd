@@ -6,7 +6,7 @@ const Save=preload("res://game/mission_save.gd")
 func go():
  root.size=Vector2i(1280,720)
  g=Game.instantiate();root.add_child(g);await process_frame
- assert(Campaign.entry("m08",g.completed).unlocked);await launch_row(7)
+ assert(Campaign.entry("m08",g.completed).unlocked);await launch_row(7,true)
  assert(g.current_id=="m08" and g.world.view_mode=="top");g.set_process(false);g._process(0.)
  assert(g.world._frozen_geology)
  var boot_counts:Dictionary={}
@@ -42,13 +42,16 @@ func go():
  if not support:
   key(KEY_ESCAPE);clock_until("natural failure with two found",func():return g.sim.failed,150.)
   assert(g.sim.rescued==2 and g.hud._victory.visible and g.sim.oxygen_remaining==0)
+  if "report" in OS.get_cmdline_user_args() or "report-before" in OS.get_cmdline_user_args():await preload("res://tests/support/expedition_story_checks.gd").show(self,g,"m08_loss")
   print("TWO_THEN_NO_AIR ",g.hud._result.text," in ",g.sim.elapsed_active_seconds())
   await process_frame;input_click(g.hud._report_menu.get_global_rect().get_center())
  else:
   var air:float=g.sim.oxygen_remaining
   key(KEY_ESCAPE)
   clock_until("support bought real time",func():return g.sim.elapsed_active_seconds()>90.,150.)
-  assert(not g.sim.failed and g.sim.oxygen_remaining==air)
+  if g.sim.oxygen_economy:
+   assert(not g.sim.failed and g.sim.oxygen_remaining==g.sim.oxygen_capacity and g.sim.oxygen_remaining>=air and g.sim.oxygen_rate()==0.)
+  else:assert(not g.sim.failed and g.sim.oxygen_remaining==air)
   key(KEY_ESCAPE);await process_frame;await process_frame
   for b in g.pause_menu._buttons:
    if b.text=="Главное меню":input_click(b.get_global_rect().get_center());break
@@ -64,7 +67,7 @@ func go():
  point(Last);clock_until("last shelter connected",func():return g.sim.finished,80.)
  assert(g.sim.rescued==3 and g.sim.workers.size()==crew+3 and g.sim.oxygen_remaining>0 and g.sim.delivered_crystals==0 and g.hud._victory.visible)
  assert(g.sim.workers.back().belt_level==0 and g.sim.workers.back().tools==["drill"])
- assert(g.hud._result.text=="Спасено: 3/3")
+ assert(g.hud._result.text=="Найдено шахтёров: 3 из 3.")
  print("M08_SCREEN_OK support=",support," sim=",g.sim.elapsed_active_seconds()," air=",g.sim.oxygen_remaining," report=",g.hud._result.text)
  print("ICE_EXPEDITION_FOOTFALL ",g.current_id," ",boot_counts)
  assert(boot_counts.get("frost",0)>0 and g.world._frozen_geology)

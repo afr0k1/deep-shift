@@ -3,7 +3,7 @@ func go():
 	root.size=Vector2i(1280,720);g=Game.instantiate();root.add_child(g);await process_frame;g.set_process(false)
 	g.completed=Campaign.PLAYABLE.keys();g._show_menu();await process_frame;await launch_row(22);g.set_process(false);g._process(0.)
 	assert(g.current_id=="m23" and not g.hud._rescue_notice_badge.visible)
-	act("power_station",PLANT23);act("energy_fence",FENCE23)
+	act("power_station",PLANT23);act("energy_fence",FENCE23);act("dig",Vector2i(2,10))
 	key(KEY_1);g.world.miner_pressed.emit(0);g._process(0.);await process_frame
 	var belt:Button=g.hud._belt_action
 	assert(belt.is_visible_in_tree() and not belt.disabled)

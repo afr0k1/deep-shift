@@ -14,7 +14,8 @@ func _test() -> void:
 	game.set_process(false)
 	var movement_signals:Dictionary={}
 	game.sim.vehicle_route_motion.connect(func(index:int,kind:String):movement_signals[index]=kind)
-	game.completed = Campaign.PLAYABLE.keys()
+	if "earned" in OS.get_cmdline_user_args():assert(Campaign.entry("m11",game.completed).unlocked)
+	else:game.completed = Campaign.PLAYABLE.keys()
 	game.menu.mission_selected.emit("m11")
 	var dock := Vector2i(3,10)
 	var support := Vector2i(2,7)

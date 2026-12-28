@@ -1,0 +1,169 @@
+{
+  "before": {
+    "full": {
+      "frames": 618496,
+      "master_peak_dBFS": -16.78,
+      "master_delay": 90,
+      "sum_error_dBFS": -98.83,
+      "pulses": [
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -43.74,
+          "contrast_dB": -0.36
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -31.27,
+          "contrast_dB": -12.83
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -30.58,
+          "contrast_dB": -13.52
+        }
+      ]
+    },
+    "machines_off": {
+      "frames": 618496,
+      "master_peak_dBFS": -18.98,
+      "master_delay": 90,
+      "sum_error_dBFS": -98.84,
+      "pulses": [
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -43.73,
+          "contrast_dB": -0.37
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -46.78,
+          "contrast_dB": 2.68
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -39.6,
+          "contrast_dB": -4.5
+        }
+      ]
+    },
+    "far": {
+      "frames": 618496,
+      "master_peak_dBFS": -28.1,
+      "master_delay": 90,
+      "sum_error_dBFS": -99.04
+    },
+    "mute": {
+      "frames": 618496,
+      "master_peak_dBFS": null
+    },
+    "default": {
+      "frames": 618496,
+      "master_peak_dBFS": null
+    }
+  },
+  "after": {
+    "full": {
+      "frames": 618496,
+      "master_peak_dBFS": -16.86,
+      "master_delay": 90,
+      "sum_error_dBFS": -98.83,
+      "pulses": [
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -42.84,
+          "contrast_dB": -1.26
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -36.98,
+          "contrast_dB": -7.12
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -35.25,
+          "contrast_dB": -8.85
+        }
+      ]
+    },
+    "machines_off": {
+      "frames": 618496,
+      "master_peak_dBFS": -18.67,
+      "master_delay": 90,
+      "sum_error_dBFS": -98.84,
+      "pulses": [
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -42.82,
+          "contrast_dB": -1.28
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -46.78,
+          "contrast_dB": 2.68
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -39.56,
+          "contrast_dB": -4.54
+        }
+      ]
+    },
+    "far": {
+      "frames": 618496,
+      "master_peak_dBFS": -27.32,
+      "master_delay": 90,
+      "sum_error_dBFS": -99.03
+    },
+    "mute": {
+      "frames": 618496,
+      "master_peak_dBFS": null
+    },
+    "default": {
+      "frames": 618496,
+      "master_peak_dBFS": null
+    },
+    "controls": {
+      "frames": 618496,
+      "master_peak_dBFS": -18.19,
+      "master_delay": 90,
+      "sum_error_dBFS": -98.88,
+      "pulses": [
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -43.72,
+          "contrast_dB": -0.38
+        },
+        {
+          "seconds": 0.076,
+          "warning_dBFS": -51.38,
+          "other_dBFS": -37.57,
+          "contrast_dB": -13.81
+        },
+        {
+          "seconds": 0.598,
+          "warning_dBFS": -44.1,
+          "other_dBFS": -39.14,
+          "contrast_dB": -4.96
+        }
+      ]
+    }
+  },
+  "close_contrast_change_dB": [
+    -0.9,
+    5.71,
+    4.67
+  ]
+}

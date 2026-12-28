@@ -50,6 +50,21 @@ func _initialize() -> void:
 	assert(sim.crystals == 1 and sim.delivered_crystals == 1 and sim.workers.size() == 1)
 	sim.advance(8.0)
 	assert(sim.crystals == 1 and sim.piles[pile].crystal == 1)
+	assert(sim.expedition_ore_delivered()==0)
+	# Same paid boat, now carry untouched ore in a second physical voyage.
+	sim.request_move(0,near_shore);sim.advance(5.);assert(sim.workers[0].cell==near_shore)
+	assert(sim.request_reboard_rapid_rider(0))
+	assert(sim.request_rapid_rider_move(0,far_water));sim.advance(4.)
+	assert(sim.request_rapid_rider_exit(0,far_shore));sim.request_move(0,pile);sim.advance(3.);assert(sim.workers[0].cell==pile)
+	sim.piles[pile]["ore"]=1
+	assert(sim.request_take_rapid_cargo(0) and sim.rapid_cargo_kind(0)=="ore")
+	sim.request_move(0,far_shore);sim.advance(3.);assert(sim.workers[0].cell==far_shore)
+	assert(sim.request_reboard_rapid_rider(0));assert(sim.request_rapid_rider_move(0,near_water));sim.advance(.25)
+	assert(Save.write_slot("m-rider-cargo",sim,file)==OK and Save.restore(sim,Save.read_slot(file)))
+	assert(sim.expedition_ore_delivered()==0);sim.advance(4.)
+	assert(sim.request_rapid_rider_exit(0,near_shore));assert(sim.request_deliver_rapid_cargo(0));sim.advance(8.)
+	assert(sim.expedition_ore_delivered()==1 and sim.workers[0].cargo=="")
+
 	Save.delete_slot(file)
 	print("PASS: Rapid Rider one load, physical shore pickup/steering/haul, mid-water save, refunded crystal exclusion")
 	quit()

@@ -7,6 +7,8 @@ signal save_requested
 signal settings_requested
 signal menu_requested
 signal quit_requested
+signal profile_retry_requested
+var _profile_retry:Button
 
 const WHITE := Color("#fff1d2")
 const DIM := Color("#bca88c")
@@ -20,6 +22,8 @@ var _accept_restart: Button
 var _mission: Label
 var _title:Label
 var _brief_button:Button
+var _brief_goal:Label
+var _brief_progress:Label
 var _brief_text:RichTextLabel
 var _brief_available := false
 var reading_brief := false
@@ -72,6 +76,8 @@ func _ready() -> void:
 	_cancel_restart = _add_button(list, "Отмена", func(): _restart_prompt(false), true)
 	_accept_restart = _add_button(list, "Да, начать заново", func(): restart_requested.emit())
 	_brief_button = _add_button(list, "Инструктаж  ·  F4", func(): briefing_requested.emit())
+	_brief_goal=_brief_line(list,15,WHITE)
+	_brief_progress=_brief_line(list,14,GOLD)
 	_brief_text = RichTextLabel.new()
 	_brief_text.bbcode_enabled = false
 	_brief_text.custom_minimum_size = Vector2(322,164)
@@ -86,11 +92,24 @@ func _ready() -> void:
 	_status = _label("", 13, DIM)
 	_status.custom_minimum_size.y = 20
 	list.add_child(_status)
+	_profile_retry=_add_button(list,"",func():profile_retry_requested.emit(),true)
+	_profile_retry.custom_minimum_size.y=30
+	_profile_retry.hide()
 	hide()
 
 
+func _brief_line(list:VBoxContainer,font_size:int,tint:Color)->Label:
+	var line:=Label.new()
+	line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	line.custom_minimum_size.x=322
+	line.add_theme_font_size_override("font_size",font_size)
+	line.add_theme_color_override("font_color",tint)
+	list.add_child(line);list.move_child(line,_resume.get_index());line.hide()
+	return line
+
 func open(title: String, allow_save: bool, has_brief := false) -> void:
 	reading_brief=false
+	_brief_goal.hide();_brief_progress.hide()
 	_brief_available=has_brief
 	_brief_text.hide()
 	_title.text="ЭКСПЕДИЦИЯ НА ПАУЗЕ"
@@ -109,16 +128,21 @@ func _restart_prompt(on: bool) -> void:
 	confirming_restart = on
 	for button in _buttons:
 		button.visible = on if button in [_cancel_restart,_accept_restart] else not on
+	_profile_retry.visible=not on and not _profile_retry.text.is_empty()
 	_brief_button.visible=not on and _brief_available
 	set_status("Несохранённый прогресс этой попытки будет потерян." if on else "",not on)
 	if on:_cancel_restart.grab_focus()
 	else:_restart.grab_focus()
 
-func show_brief(text:String)->void:
+func show_brief(text:String,goal:String="",progress:String="")->void:
 	if not visible or confirming_restart or text.is_empty():return
 	reading_brief=true
 	_title.text="ИНСТРУКТАЖ"
 	for key in _buttons:key.hide()
+	_brief_goal.text="Цель: "+goal
+	_brief_goal.visible=not goal.is_empty()
+	_brief_progress.text=progress
+	_brief_progress.visible=not progress.is_empty()
 	_brief_text.text=text
 	_brief_text.show()
 	_brief_text.scroll_to_line(0)
@@ -136,7 +160,13 @@ func focus_continue() -> void:
 		_resume.grab_focus()
 
 
+func set_profile_retry(caption:String)->void:
+	_profile_retry.text=caption
+	_profile_retry.visible=not caption.is_empty() and not confirming_restart and not reading_brief
+	_status.visible=not reading_brief and (not _profile_retry.visible or not _status.text.is_empty())
+
 func set_status(text: String, success: bool) -> void:
+	_status.visible=not reading_brief and (not _profile_retry.visible or not text.is_empty())
 	_status.text = text
 	_status.tooltip_text = text
 	_status.add_theme_color_override("font_color", Color("#a7e790") if success else Color("#ff9981"))

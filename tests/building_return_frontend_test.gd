@@ -68,11 +68,14 @@ func _test() -> void:
 	_act(game,"dig",workshop);game._process(0.0)
 	assert(game.hud._return_action.visible and not game.hud._return_action.disabled and game.hud._return_label.text=="20Р · 3 ЭК")
 	var ore_before:int=game.sim.ore
+	var ore_history:int=game.sim.expedition_ore_delivered()
+	var build_history:int=game.sim.expedition_buildings_completed()
 	var crystals_before:int=game.sim.crystals
 	var credit:int=game.sim.delivered_crystals
 	game.hud._return_action.pressed.emit()
 	assert(not game.sim.structures.has(workshop) and game.sim.piles[workshop]=={"ore":20,"crystal":3,"return_crystal":3})
 	assert(game.sim.ore==ore_before and game.sim.crystals==crystals_before and game.sim.delivered_crystals==credit)
+	assert(game.sim.expedition_ore_delivered()==ore_history and game.sim.expedition_buildings_completed()==build_history and game.sim.expedition_economy_history.return_piles[workshop]==20)
 	assert(game.world._building_departures.has(workshop))
 	var ghost:Node3D=game.world._building_departures[workshop].ghost
 	assert(ghost.is_visible_in_tree() and ghost.get_child_count()>0)
@@ -105,6 +108,7 @@ func _test() -> void:
 		game.sim.advance(.05);game._update_fog()
 		if not game.sim.piles.has(workshop) and game.sim.workers.all(func(w):return w.state=="idle"):break
 	assert(game.sim.ore==ore_before+20 and game.sim.crystals==crystals_before+3 and game.sim.delivered_crystals==credit,str([game.sim.ore,game.sim.crystals,game.sim.delivered_crystals]))
+	assert(game.sim.expedition_ore_delivered()==ore_history and not game.sim.expedition_economy_history.return_piles.has(workshop) and game.sim.expedition_economy_history.return_cargo.is_empty())
 	# A returned generator genuinely removes electricity; the recovered
 	# materials have to be collected before the power network is restored.
 	var plant:=Vector2i(3,7)
@@ -126,6 +130,7 @@ func _test() -> void:
 	_clear(game,plant)
 	_act(game,"power_station",plant)
 	assert(game.sim.structures[plant].powered and game.sim.structures[support].powered)
+	assert(game.sim.expedition_ore_delivered()==ore_history and game.sim.expedition_buildings_completed()==build_history+1)
 	# Legacy actual fixture has no recorded purchase, therefore no invented refund.
 	var old_path:="res://tests/fixtures/pre_dozer_cargo_m24_v49.rrs"
 	if FileAccess.file_exists(old_path):

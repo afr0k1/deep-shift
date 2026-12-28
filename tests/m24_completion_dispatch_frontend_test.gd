@@ -61,7 +61,12 @@ func go():
 		assert(upgrade_events.size()==2 and training_events.is_empty() and stock==[g.sim.ore,g.sim.crystals])
 		assert(upgrade_events.map(func(e):return e[0]).has(BAY_A) and upgrade_events.map(func(e):return e[0]).has(BAY_B))
 		assert(g._threat_notices.upgraded.site==upgrade_events.back()[0] and g.hud._rescue_notice_badge.text.contains("Улучшено"))
-		await focus_notice("upgraded");assert(g.hud._rescue_notice_detail.text==upgrade_events.back()[1])
+		await focus_notice("upgraded");assert(g.hud._rescue_notice_detail.text==upgrade_events.back()[1] and g.hud._rescue_notice_focus.text.contains("1/2"))
+		var stamp:int=g.sim.elapsed_ticks;var sites:Array=upgrade_events.map(func(e):return e[0])
+		input_click(g.hud._rescue_notice_focus.get_global_rect().get_center());await process_frame
+		var focused:Vector3=g.world.center+g.world.pan
+		assert(Vector2i(roundi(focused.x),roundi(focused.z))==sites.front() and g.hud._rescue_notice_detail.text==upgrade_events.front()[1] and g.hud._rescue_notice_focus.text.contains("2/2") and g.sim.elapsed_ticks==stamp and stock==[g.sim.ore,g.sim.crystals])
+		print("TWO_UPGRADED_WORKSHOPS_GO_TO_BOTH_OK ",sites)
 		await dismiss("upgraded");assert(not g.hud._rescue_notice_badge.visible)
 		key(KEY_F5)
 		print("COMPLETION_DUAL_WORKSHOP_COLD_OK real two distinct bays, exact reports=",upgrade_events," no double debit or replay")

@@ -12,11 +12,17 @@ func go():
 	var mission:="m15" if ice else "m13"
 	captures=DisplayServer.get_name()!="headless" and not args.is_empty() and args[-1].is_absolute_path()
 	g=Game.instantiate();root.add_child(g);await process_frame
-	assert(Campaign.entry(mission,g.completed).unlocked);await launch_row(14 if ice else 12)
+	if args.has("five"):
+		assert(ice and not loss and not g.menu._continue_button.disabled)
+		input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame
+	else:
+		assert(Campaign.entry(mission,g.completed).unlocked);await launch_row(14 if ice else 12)
 	assert(g.current_id==mission and g.world.view_mode=="top");g.set_process(false);g._process(0.)
-	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
+	if args.has("five"):
+		assert(g.sim.active_worker_count()==5 and g.sim.structures.get(Vector2i(2,6),{}).get("powered",false) and is_equal_approx(g.sim.oxygen_rate(),5./3.))
+	else:assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	print("START ",mission," crew=",g.sim.active_worker_count()," stock=",g.sim.crystals," air=",g.sim.oxygen_remaining)
-	if ice and not loss:
+	if ice and not loss and not args.has("five"):
 		cell(Vector2i(2,7),KEY_3)
 		cell(Vector2i(2,6),KEY_5)
 		assert(g.sim.structures.get(Vector2i(2,6),{}).get("powered",false))

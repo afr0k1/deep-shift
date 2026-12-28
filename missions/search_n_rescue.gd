@@ -1,9 +1,11 @@
 extends RefCounted
 
 const DATA := {
+	"field_building_return": true,
 	"strict_tools": true, "auto_field_tools": true, "field_belt": true,
 	"objective": "Найдите пропавшего шахтёра. Доставлять его на базу не нужно.",
 	"goal": 0, "rescue_goal": 1, "fog": true, "ore": 8, "crystals": 3, "collect_piles": true,
+	"found_scout_pilot": Vector2i(20,6),
 	"parked_vehicles": [
 		{"cell": Vector2i(20,6), "kind": "tunnel_scout"},
 		{"cell": Vector2i(19,10), "kind": "hover_scout"},

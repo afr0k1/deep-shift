@@ -9,7 +9,7 @@ func layout_probe():
    var alert:Button=g.hud._defense_button;assert(alert.is_visible_in_tree() and Rect2(Vector2.ZERO,Vector2(root.size)).encloses(alert.get_global_rect()))
    assert(not alert.get_global_rect().intersects(g.hud._flight.get_global_rect()))
    if g.hud._priority.is_visible_in_tree():assert(not alert.get_global_rect().intersects(g.hud._priority.get_global_rect()))
-   assert(not g.hud._miner_buttons["freezer"][0].is_visible_in_tree() and not g.hud._miner_buttons["pusher"][0].is_visible_in_tree())
+   assert(not g.hud._miner_buttons["freezer"][0].is_visible_in_tree() and g.hud._miner_buttons["pusher"][0].is_visible_in_tree()==g.sim.lava_field_pusher())
    assert(g.hud._belt_action.is_visible_in_tree() and Rect2(Vector2.ZERO,Vector2(root.size)).encloses(g.hud._belt_action.get_global_rect()))
    cases+=1
  root.size=Vector2i(1280,720);g.hud.set_ui_scale("auto");g.radar.set_ui_scale("auto");await process_frame;await process_frame;g._process(0.)
@@ -22,8 +22,8 @@ func go():
  var first:=67 if id=="m18" else 65
  var second:=34 if id=="m18" else 30
  if "write" in args:
-  for i in range(1,15 if id=="m15" else 18 if id=="m18" else 24):g.completed.append("m%02d"%i)
-  g._show_menu();await process_frame;await launch_row(14 if id=="m15" else 17 if id=="m18" else 23);g.set_process(false);g._process(0.)
+  assert(Campaign.entry(id,g.completed).unlocked)
+  await launch_row(14 if id=="m15" else 17 if id=="m18" else 23,true);g.set_process(false);g._process(0.)
   if "no-damage" in args:
    assert(id=="m15" and g.sim.resource_priority.get("field_alarm_only",false))
    g.sim.defense_alarm_changed.connect(func(active):alarms.append([active,g.sim.elapsed_ticks]))
@@ -66,9 +66,9 @@ func go():
   key(KEY_1);g._process(0.)
   print("ALARM_STRUCTURE_READY ",id," ",g.sim.structures.get(plant,{})," stock=",g.sim.ore,"/",g.sim.crystals," road=",g.sim.roads)
   assert(g.sim.structures.get(plant,{}).get("powered",false) and g.sim.structures[plant].get("integrity",100)==100)
-  assert(g.sim.resource_priority.get("field_alarm_only",false) and g.sim.defense_alert_enabled and not g.sim.defense_alert_active and not g.sim.freezer_available() and not g.sim.pusher_available())
+  assert(g.sim.resource_priority.get("field_alarm_only",false) and g.sim.defense_alert_enabled and not g.sim.defense_alert_active and not g.sim.freezer_available() and g.sim.pusher_available()==g.sim.lava_field_pusher())
   assert(select_worker(0))
-  assert(not g.hud._miner_buttons["freezer"][0].is_visible_in_tree() and not g.hud._miner_buttons["pusher"][0].is_visible_in_tree())
+  assert(not g.hud._miner_buttons["freezer"][0].is_visible_in_tree() and g.hud._miner_buttons["pusher"][0].is_visible_in_tree()==g.sim.lava_field_pusher())
   var alert:Button=g.hud._defense_button;assert(alert.is_visible_in_tree() and alert.tooltip_text.contains("повреждении"))
   await layout_probe()
   g.sim.defense_alarm_changed.connect(func(active):alarms.append([active,g.sim.elapsed_ticks]))

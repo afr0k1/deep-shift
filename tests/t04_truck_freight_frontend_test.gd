@@ -58,6 +58,13 @@ func _test()->void:
 		if high_count>=2 and not saved:
 			saved=true
 			var loaded:=units.duplicate()
+			if "field-budget" in OS.get_cmdline_user_args():
+				g.hud.save_requested.emit()
+				var slot:Dictionary=preload("res://game/mission_save.gd").read_slot()
+				assert(loaded.size()==2 and slot.state.workers[truck].cargo_units==loaded and g.sim.truck_delivered==baseline)
+				g.hud.select_mode("dig");g.world.vehicle_pressed.emit(truck);g._process(0.)
+				assert(g._selected_vehicle==truck)
+				print("T04_FIELD_TRUCK_BUDGET_OK two physical units ",loaded," truck=",truck," cell=",worker.cell," path=",worker.path," next=",worker.pile_cell," prior inspector: ",g.hud._vehicle_action.text);quit();return
 			g.hud.save_requested.emit();g.hud.menu_requested.emit();g.menu.continue_requested.emit()
 			assert(g.sim.workers[truck].cargo_units==loaded and pickups.size()==high_count and deliveries.is_empty())
 			assert(g.sim.truck_delivered==baseline)

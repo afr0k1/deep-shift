@@ -115,6 +115,9 @@ func _fresh(game, buy_road: bool, screenshot_path: String) -> bool:
 			_order(game,"dig",p)
 	assert(_wait(game,func(): return game.sim.finished))
 	assert(game.sim.crystals == 15 and game.sim.rescued == 0 and SOFT.all(func(p): return game.sim.cells[p] == "wall"))
+	if OS.get_cmdline_user_args().has("report"):
+		game._process(0.);await process_frame
+		assert(game.hud._report_heading.text=="Задача выполнена" and game.hud._result.text.begins_with("На складе: 15 кр.") and not game.hud._result.text.contains("Воздух:"))
 	print("ERODE_WORKS_SHORTCUT_OK: bought road=", buy_road, ", qualified after Continue, stock 15, soft bypass untouched")
 	return true
 

@@ -104,7 +104,7 @@ func _test() -> void:
 	assert(wait_until(func(): return game.sim.finished,45))
 	game._process(0.0)
 	assert(game.sim.delivered_crystals == 1 and game.sim.crystals == 1 and game.completed.is_empty())
-	assert(Save.read_slot() == main and Save.read_slot(game.ADVANCED_PRACTICE_SLOT) == super_slot and not FileAccess.file_exists(game.SAVE_PATH))
+	assert(Save.read_slot() == main and Save.read_slot(game.ADVANCED_PRACTICE_SLOT) == super_slot and game.completed_practices==[Campaign.LASER_PRACTICE_ID] and preload("res://game/campaign_slots.gd").profile(1).practices==[Campaign.LASER_PRACTICE_ID])
 	game.hud.menu_requested.emit()
 	show_practice("Сначала")
 	assert(not game.sim.finished and game.sim.crystals == 1 and game.sim.cells[Hard] == "hard_rock")
@@ -179,8 +179,10 @@ func show_practice(caption: String) -> void:
 	game.menu._rows[5].pressed.emit()
 	var super_button := find_button(game.menu._brief,"Практика: супертелепорт")
 	if super_button == null: super_button = find_button(game.menu._brief,"Продолжить практику")
+	if super_button == null: super_button = find_practice_start(game.menu._brief,Campaign.ADVANCED_PRACTICE_ID)
 	var laser_button := find_button(game.menu._brief,"Практика: горный лазер")
 	if laser_button == null: laser_button = find_button(game.menu._brief,"Продолжить лазер")
+	if laser_button == null: laser_button = find_practice_start(game.menu._brief,Campaign.LASER_PRACTICE_ID)
 	var main_button := find_button(game.menu._brief,"Начать заново")
 	assert(super_button != null and laser_button != null and main_button != null)
 	assert(super_button.position.y + super_button.size.y < laser_button.position.y)
@@ -188,6 +190,13 @@ func show_practice(caption: String) -> void:
 	var launch := find_button(game.menu._brief,caption)
 	assert(is_instance_valid(launch) and launch.visible and not launch.disabled)
 	launch.pressed.emit()
+
+func find_practice_start(node:Node,id:String)->Button:
+	if node is Button and node.get_meta("practice_id","")==id and node.get_meta("practice_action","")=="start":return node
+	for child in node.get_children():
+		var found:=find_practice_start(child,id)
+		if found!=null:return found
+	return null
 
 func find_button(node: Node, caption: String) -> Button:
 	if node is Button and node.text == caption: return node

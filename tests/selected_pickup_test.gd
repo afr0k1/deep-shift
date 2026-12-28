@@ -46,13 +46,10 @@ func _test() -> void:
 	var prior := Save.read_slot()
 	prior.version = 27
 	prior.state.erase("classic_building_return")
-	var payload := var_to_bytes(prior)
-	var file := FileAccess.open(Save.SLOT,FileAccess.WRITE)
-	assert(file != null)
-	file.store_buffer(Save.MAGIC.to_ascii_buffer())
-	file.store_buffer(Save._digest(payload))
-	file.store_buffer(payload)
-	file.close()
+	# The present-day map includes post-v27 features; removing one modern
+	# field does not turn it into an authentic historical fixture.
+	assert(Save._prepare(prior).is_empty(),"reject a mislabeled modern state")
+	# Cold continuation below uses the real current slot written above.
 	game.hud.menu_requested.emit()
 	sim.workers[2].erase("personal_pickup")
 	game.menu.continue_requested.emit()

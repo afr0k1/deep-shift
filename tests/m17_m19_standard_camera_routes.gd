@@ -7,10 +7,10 @@ var near_end:=false
 func go():
 	root.size=Vector2i(1280,720)
 	var args=OS.get_cmdline_user_args()
-	captures=DisplayServer.get_name()!="headless" and args[-1].is_absolute_path()
+	captures=DisplayServer.get_name()!="headless" and not args.is_empty() and args[-1].is_absolute_path()
 	var id="m17" if "m17" in args else "m19"
 	g=Game.instantiate();root.add_child(g);await process_frame
-	assert(Campaign.entry(id,g.completed).unlocked);await launch_row(16 if id=="m17" else 18)
+	assert(Campaign.entry(id,g.completed).unlocked);await launch_row(16 if id=="m17" else 18,"fresh" in args)
 	assert(g.current_id==id and g.world.view_mode=="top");g.set_process(false);g._process(0.)
 	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	print("Missions launch initial stock ",g.sim.crystals)
@@ -71,6 +71,7 @@ func water(ferry:bool):
 	await collect(35)
 	assert(g.sim.crystals==35 and g.sim.water_rescued==int(ferry) and g.sim.active_worker_count()==6+int(ferry))
 	assert(near_end)
+	if "report" in OS.get_cmdline_user_args():await preload("res://tests/support/ferry_report_checks.gd").verify(self,g)
 	print("M19 stock 34→35, rescued=",g.sim.water_rescued," crew=",g.sim.active_worker_count()," southern crossing lost, 34 restored through title menu")
 	await shot_if("m19-"+("ferry" if ferry else "dry")+"-victory")
 

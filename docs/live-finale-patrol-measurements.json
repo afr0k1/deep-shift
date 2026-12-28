@@ -1,0 +1,2040 @@
+{
+  "full": {
+    "seconds": 22.0125,
+    "start_tick": 3868,
+    "end_tick": 4398,
+    "events_through_tick_4352": {
+      "freeze": [
+        [
+          3910,
+          6,
+          "(25, 4)",
+          "(25, 6)"
+        ],
+        [
+          4158,
+          9,
+          "(31, 5)",
+          "(31, 5)"
+        ],
+        [
+          4218,
+          7,
+          "(27, 9)",
+          "(28, 9)"
+        ],
+        [
+          4278,
+          8,
+          "(32, 10)",
+          "(31, 9)"
+        ]
+      ],
+      "receipt": [
+        [
+          4190,
+          0,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4199,
+          1,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4253,
+          2,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4316,
+          3,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4352,
+          4,
+          [
+            "crystal"
+          ]
+        ]
+      ],
+      "loss": [
+        [
+          3909,
+          "(32, 6)"
+        ],
+        [
+          3929,
+          "(28, 7)"
+        ],
+        [
+          3989,
+          "(32, 6)"
+        ],
+        [
+          4037,
+          "(28, 7)"
+        ],
+        [
+          4286,
+          "(30, 8)"
+        ]
+      ],
+      "truck_load_crystal": [
+        [
+          3924,
+          "(26, 6)"
+        ],
+        [
+          3933,
+          "(26, 6)"
+        ],
+        [
+          3960,
+          "(28, 7)"
+        ],
+        [
+          3996,
+          "(30, 8)"
+        ],
+        [
+          4014,
+          "(32, 6)"
+        ]
+      ]
+    },
+    "all_captured_event_times": [
+      [
+        "pickup_crystal",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "freeze",
+        3910,
+        77824,
+        6,
+        "(25, 4)",
+        "(25, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3924,
+        102400,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "truck_load_crystal",
+        3933,
+        118784,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3949,
+        147456,
+        "(30, 12)"
+      ],
+      [
+        "truck_load_crystal",
+        3960,
+        167936,
+        "(28, 7)"
+      ],
+      [
+        "pickup_crystal",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3996,
+        233472,
+        "(30, 8)"
+      ],
+      [
+        "truck_load_crystal",
+        4014,
+        266240,
+        "(32, 6)"
+      ],
+      [
+        "pickup_crystal",
+        4037,
+        307200,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        4037,
+        307200,
+        "(28, 7)"
+      ],
+      [
+        "freeze",
+        4158,
+        528384,
+        9,
+        "(31, 5)",
+        "(31, 5)"
+      ],
+      [
+        "receipt",
+        4190,
+        585728,
+        0,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4190,
+        585728,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4199,
+        606208,
+        1,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4199,
+        606208,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4218,
+        638976,
+        7,
+        "(27, 9)",
+        "(28, 9)"
+      ],
+      [
+        "receipt",
+        4253,
+        704512,
+        2,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4253,
+        704512,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4278,
+        749568,
+        8,
+        "(32, 10)",
+        "(31, 9)"
+      ],
+      [
+        "pickup_crystal",
+        4286,
+        761856,
+        "(30, 8)"
+      ],
+      [
+        "loss",
+        4286,
+        761856,
+        "(30, 8)"
+      ],
+      [
+        "receipt",
+        4316,
+        819200,
+        3,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4316,
+        819200,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4352,
+        884736,
+        4,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4352,
+        884736,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4386,
+        946176,
+        6,
+        "(25, 4)",
+        "(25, 5)"
+      ],
+      [
+        "freeze",
+        4398,
+        966656,
+        9,
+        "(30, 2)",
+        "(31, 5)"
+      ]
+    ],
+    "stems": {
+      "engine": {
+        "rms_dBFS": -39.85,
+        "peak_dBFS": -25.72,
+        "nonzero_samples": 1474319,
+        "clipped_samples": 0
+      },
+      "master": {
+        "rms_dBFS": -35.27,
+        "peak_dBFS": -17.89,
+        "nonzero_samples": 1939720,
+        "clipped_samples": 0
+      },
+      "freight": {
+        "rms_dBFS": -61.36,
+        "peak_dBFS": -34.86,
+        "nonzero_samples": 181142,
+        "clipped_samples": 0
+      },
+      "machine": {
+        "rms_dBFS": -39.85,
+        "peak_dBFS": -25.72,
+        "nonzero_samples": 1474319,
+        "clipped_samples": 0
+      },
+      "freeze": {
+        "rms_dBFS": -55.74,
+        "peak_dBFS": -30.08,
+        "nonzero_samples": 206461,
+        "clipped_samples": 0
+      },
+      "rock": {
+        "rms_dBFS": -34.23,
+        "peak_dBFS": -16.8,
+        "nonzero_samples": 1708866,
+        "clipped_samples": 0
+      },
+      "foot": {
+        "rms_dBFS": -46.74,
+        "peak_dBFS": -23.65,
+        "nonzero_samples": 575943,
+        "clipped_samples": 0
+      },
+      "other": {
+        "rms_dBFS": -38.32,
+        "peak_dBFS": -21.82,
+        "nonzero_samples": 1939169,
+        "clipped_samples": 0
+      }
+    },
+    "audible_engine_actors": [
+      4,
+      2,
+      0,
+      3,
+      1
+    ],
+    "dynamic_range": {
+      "crest_factor_dB": 17.38,
+      "active_50ms_P5_RMS_dBFS": -41.24,
+      "active_50ms_P95_RMS_dBFS": -30.44,
+      "active_50ms_P95_minus_P5_dB": 10.79
+    },
+    "master_delay": 90,
+    "master_reconstruction_error_dBFS": -97.83,
+    "recorded_freeze_bursts": [
+      {
+        "freeze_tick": 3910,
+        "guard": 6,
+        "den": "(25, 4)",
+        "audible_seconds": 0.4725,
+        "freeze_RMS_dBFS": -45.47,
+        "rest_RMS_dBFS": -28.01,
+        "freeze_to_rest_dB": -17.46,
+        "engine_RMS_dBFS": -38.17,
+        "foot_RMS_dBFS": -41.51,
+        "rock_RMS_dBFS": -28.64,
+        "freight_RMS_dBFS": -54.53,
+        "max_moving_trucks": 5,
+        "max_audible_engine_slots": 3
+      },
+      {
+        "freeze_tick": 4158,
+        "guard": 9,
+        "den": "(31, 5)",
+        "audible_seconds": 0.472,
+        "freeze_RMS_dBFS": -47.52,
+        "rest_RMS_dBFS": -33.28,
+        "freeze_to_rest_dB": -14.24,
+        "engine_RMS_dBFS": -37.93,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -35.6,
+        "freight_RMS_dBFS": null,
+        "max_moving_trucks": 5,
+        "max_audible_engine_slots": 3
+      },
+      {
+        "freeze_tick": 4218,
+        "guard": 7,
+        "den": "(27, 9)",
+        "audible_seconds": 0.4725,
+        "freeze_RMS_dBFS": -45.14,
+        "rest_RMS_dBFS": -32.23,
+        "freeze_to_rest_dB": -12.91,
+        "engine_RMS_dBFS": -38.36,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -33.55,
+        "freight_RMS_dBFS": null,
+        "max_moving_trucks": 3,
+        "max_audible_engine_slots": 2
+      },
+      {
+        "freeze_tick": 4278,
+        "guard": 8,
+        "den": "(32, 10)",
+        "audible_seconds": 0.4724,
+        "freeze_RMS_dBFS": -46.58,
+        "rest_RMS_dBFS": -35.82,
+        "freeze_to_rest_dB": -10.75,
+        "engine_RMS_dBFS": -63.6,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -36.35,
+        "freight_RMS_dBFS": -53.54,
+        "max_moving_trucks": 2,
+        "max_audible_engine_slots": 1
+      },
+      {
+        "freeze_tick": 4386,
+        "guard": 6,
+        "den": "(25, 4)",
+        "audible_seconds": 0.4725,
+        "freeze_RMS_dBFS": -45.91,
+        "rest_RMS_dBFS": -33.12,
+        "freeze_to_rest_dB": -12.78,
+        "engine_RMS_dBFS": null,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -33.3,
+        "freight_RMS_dBFS": null,
+        "max_moving_trucks": 0,
+        "max_audible_engine_slots": 0
+      }
+    ],
+    "freeze_events_without_separate_recorded_burst": [
+      4398
+    ]
+  },
+  "no_alert": {
+    "seconds": 22.0125,
+    "start_tick": 3868,
+    "end_tick": 4398,
+    "events_through_tick_4352": {
+      "freeze": [],
+      "receipt": [
+        [
+          4190,
+          0,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4253,
+          2,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4316,
+          3,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4352,
+          4,
+          [
+            "crystal"
+          ]
+        ]
+      ],
+      "loss": [
+        [
+          3909,
+          "(32, 6)"
+        ],
+        [
+          3929,
+          "(26, 6)"
+        ],
+        [
+          3929,
+          "(28, 7)"
+        ],
+        [
+          3989,
+          "(32, 6)"
+        ],
+        [
+          4238,
+          "(30, 8)"
+        ],
+        [
+          4258,
+          "(28, 7)"
+        ]
+      ],
+      "truck_load_crystal": [
+        [
+          3924,
+          "(26, 6)"
+        ],
+        [
+          3960,
+          "(28, 7)"
+        ],
+        [
+          3996,
+          "(30, 8)"
+        ],
+        [
+          4014,
+          "(32, 6)"
+        ]
+      ]
+    },
+    "all_captured_event_times": [
+      [
+        "pickup_crystal",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3924,
+        102400,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3929,
+        110592,
+        "(26, 6)"
+      ],
+      [
+        "loss",
+        3929,
+        110592,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "pickup_crystal",
+        3949,
+        147456,
+        "(30, 12)"
+      ],
+      [
+        "truck_load_crystal",
+        3960,
+        167936,
+        "(28, 7)"
+      ],
+      [
+        "pickup_crystal",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3996,
+        233472,
+        "(30, 8)"
+      ],
+      [
+        "truck_load_crystal",
+        4014,
+        266240,
+        "(32, 6)"
+      ],
+      [
+        "receipt",
+        4190,
+        585728,
+        0,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4190,
+        585728,
+        "(4, 9)"
+      ],
+      [
+        "pickup_crystal",
+        4238,
+        675840,
+        "(30, 8)"
+      ],
+      [
+        "loss",
+        4238,
+        675840,
+        "(30, 8)"
+      ],
+      [
+        "receipt",
+        4253,
+        704512,
+        2,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4253,
+        704512,
+        "(4, 9)"
+      ],
+      [
+        "pickup_crystal",
+        4258,
+        712704,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        4258,
+        712704,
+        "(28, 7)"
+      ],
+      [
+        "receipt",
+        4316,
+        819200,
+        3,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4316,
+        819200,
+        "(4, 9)"
+      ],
+      [
+        "pickup_crystal",
+        4338,
+        860160,
+        "(31, 14)"
+      ],
+      [
+        "receipt",
+        4352,
+        884736,
+        4,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4352,
+        884736,
+        "(4, 9)"
+      ]
+    ],
+    "stems": {
+      "engine": {
+        "rms_dBFS": -39.78,
+        "peak_dBFS": -23.54,
+        "nonzero_samples": 1474195,
+        "clipped_samples": 0
+      },
+      "master": {
+        "rms_dBFS": -34.08,
+        "peak_dBFS": -17.87,
+        "nonzero_samples": 1939753,
+        "clipped_samples": 0
+      },
+      "freight": {
+        "rms_dBFS": -59.3,
+        "peak_dBFS": -30.27,
+        "nonzero_samples": 192181,
+        "clipped_samples": 0
+      },
+      "machine": {
+        "rms_dBFS": -39.78,
+        "peak_dBFS": -23.54,
+        "nonzero_samples": 1474195,
+        "clipped_samples": 0
+      },
+      "freeze": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "rock": {
+        "rms_dBFS": -32.65,
+        "peak_dBFS": -16.57,
+        "nonzero_samples": 1530139,
+        "clipped_samples": 0
+      },
+      "foot": {
+        "rms_dBFS": -46.71,
+        "peak_dBFS": -23.65,
+        "nonzero_samples": 586316,
+        "clipped_samples": 0
+      },
+      "other": {
+        "rms_dBFS": -38.25,
+        "peak_dBFS": -21.4,
+        "nonzero_samples": 1939271,
+        "clipped_samples": 0
+      }
+    },
+    "audible_engine_actors": [
+      4,
+      2,
+      0,
+      3
+    ],
+    "dynamic_range": {
+      "crest_factor_dB": 16.21,
+      "active_50ms_P5_RMS_dBFS": -42.13,
+      "active_50ms_P95_RMS_dBFS": -28.99,
+      "active_50ms_P95_minus_P5_dB": 13.14
+    },
+    "master_delay": 90,
+    "master_reconstruction_error_dBFS": -98.04
+  },
+  "mute": {
+    "seconds": 22.0125,
+    "start_tick": 3868,
+    "end_tick": 4396,
+    "events_through_tick_4352": {
+      "freeze": [
+        [
+          3910,
+          6,
+          "(25, 4)",
+          "(25, 6)"
+        ],
+        [
+          4158,
+          9,
+          "(31, 5)",
+          "(31, 5)"
+        ],
+        [
+          4218,
+          7,
+          "(27, 9)",
+          "(28, 9)"
+        ],
+        [
+          4278,
+          8,
+          "(32, 10)",
+          "(31, 9)"
+        ]
+      ],
+      "receipt": [
+        [
+          4190,
+          0,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4199,
+          1,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4253,
+          2,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4316,
+          3,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4352,
+          4,
+          [
+            "crystal"
+          ]
+        ]
+      ],
+      "loss": [
+        [
+          3909,
+          "(32, 6)"
+        ],
+        [
+          3929,
+          "(28, 7)"
+        ],
+        [
+          3989,
+          "(32, 6)"
+        ],
+        [
+          4037,
+          "(28, 7)"
+        ],
+        [
+          4286,
+          "(30, 8)"
+        ]
+      ],
+      "truck_load_crystal": [
+        [
+          3924,
+          "(26, 6)"
+        ],
+        [
+          3933,
+          "(26, 6)"
+        ],
+        [
+          3960,
+          "(28, 7)"
+        ],
+        [
+          3996,
+          "(30, 8)"
+        ],
+        [
+          4014,
+          "(32, 6)"
+        ]
+      ]
+    },
+    "all_captured_event_times": [
+      [
+        "pickup_crystal",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "freeze",
+        3910,
+        77824,
+        6,
+        "(25, 4)",
+        "(25, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3924,
+        102400,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "truck_load_crystal",
+        3933,
+        118784,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3949,
+        147456,
+        "(30, 12)"
+      ],
+      [
+        "truck_load_crystal",
+        3960,
+        167936,
+        "(28, 7)"
+      ],
+      [
+        "pickup_crystal",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3996,
+        233472,
+        "(30, 8)"
+      ],
+      [
+        "truck_load_crystal",
+        4014,
+        266240,
+        "(32, 6)"
+      ],
+      [
+        "pickup_crystal",
+        4037,
+        311296,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        4037,
+        311296,
+        "(28, 7)"
+      ],
+      [
+        "freeze",
+        4158,
+        532480,
+        9,
+        "(31, 5)",
+        "(31, 5)"
+      ],
+      [
+        "receipt",
+        4190,
+        589824,
+        0,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4190,
+        589824,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4199,
+        606208,
+        1,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4199,
+        606208,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4218,
+        638976,
+        7,
+        "(27, 9)",
+        "(28, 9)"
+      ],
+      [
+        "receipt",
+        4253,
+        704512,
+        2,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4253,
+        704512,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4278,
+        749568,
+        8,
+        "(32, 10)",
+        "(31, 9)"
+      ],
+      [
+        "pickup_crystal",
+        4286,
+        765952,
+        "(30, 8)"
+      ],
+      [
+        "loss",
+        4286,
+        765952,
+        "(30, 8)"
+      ],
+      [
+        "receipt",
+        4316,
+        823296,
+        3,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4316,
+        823296,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4352,
+        888832,
+        4,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4352,
+        888832,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4386,
+        950272,
+        6,
+        "(25, 4)",
+        "(25, 5)"
+      ]
+    ],
+    "stems": {
+      "engine": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "master": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "freight": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "machine": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "freeze": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "rock": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "foot": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "other": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      }
+    },
+    "audible_engine_actors": []
+  },
+  "default": {
+    "seconds": 22.0125,
+    "start_tick": 3868,
+    "end_tick": 4397,
+    "events_through_tick_4352": {
+      "freeze": [
+        [
+          3910,
+          6,
+          "(25, 4)",
+          "(25, 6)"
+        ],
+        [
+          4158,
+          9,
+          "(31, 5)",
+          "(31, 5)"
+        ],
+        [
+          4218,
+          7,
+          "(27, 9)",
+          "(28, 9)"
+        ],
+        [
+          4278,
+          8,
+          "(32, 10)",
+          "(31, 9)"
+        ]
+      ],
+      "receipt": [
+        [
+          4190,
+          0,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4199,
+          1,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4253,
+          2,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4316,
+          3,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4352,
+          4,
+          [
+            "crystal"
+          ]
+        ]
+      ],
+      "loss": [
+        [
+          3909,
+          "(32, 6)"
+        ],
+        [
+          3929,
+          "(28, 7)"
+        ],
+        [
+          3989,
+          "(32, 6)"
+        ],
+        [
+          4037,
+          "(28, 7)"
+        ],
+        [
+          4286,
+          "(30, 8)"
+        ]
+      ],
+      "truck_load_crystal": [
+        [
+          3924,
+          "(26, 6)"
+        ],
+        [
+          3933,
+          "(26, 6)"
+        ],
+        [
+          3960,
+          "(28, 7)"
+        ],
+        [
+          3996,
+          "(30, 8)"
+        ],
+        [
+          4014,
+          "(32, 6)"
+        ]
+      ]
+    },
+    "all_captured_event_times": [
+      [
+        "pickup_crystal",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "freeze",
+        3910,
+        73728,
+        6,
+        "(25, 4)",
+        "(25, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3924,
+        102400,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "truck_load_crystal",
+        3933,
+        118784,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3949,
+        147456,
+        "(30, 12)"
+      ],
+      [
+        "truck_load_crystal",
+        3960,
+        167936,
+        "(28, 7)"
+      ],
+      [
+        "pickup_crystal",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3996,
+        233472,
+        "(30, 8)"
+      ],
+      [
+        "truck_load_crystal",
+        4014,
+        266240,
+        "(32, 6)"
+      ],
+      [
+        "pickup_crystal",
+        4037,
+        307200,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        4037,
+        307200,
+        "(28, 7)"
+      ],
+      [
+        "freeze",
+        4158,
+        532480,
+        9,
+        "(31, 5)",
+        "(31, 5)"
+      ],
+      [
+        "receipt",
+        4190,
+        589824,
+        0,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4190,
+        589824,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4199,
+        606208,
+        1,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4199,
+        606208,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4218,
+        638976,
+        7,
+        "(27, 9)",
+        "(28, 9)"
+      ],
+      [
+        "receipt",
+        4253,
+        704512,
+        2,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4253,
+        704512,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4278,
+        749568,
+        8,
+        "(32, 10)",
+        "(31, 9)"
+      ],
+      [
+        "pickup_crystal",
+        4286,
+        765952,
+        "(30, 8)"
+      ],
+      [
+        "loss",
+        4286,
+        765952,
+        "(30, 8)"
+      ],
+      [
+        "receipt",
+        4316,
+        819200,
+        3,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4316,
+        819200,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4352,
+        884736,
+        4,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4352,
+        884736,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4386,
+        946176,
+        6,
+        "(25, 4)",
+        "(25, 5)"
+      ]
+    ],
+    "stems": {
+      "engine": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "master": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "freight": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "machine": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "freeze": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "rock": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "foot": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      },
+      "other": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      }
+    },
+    "audible_engine_actors": []
+  },
+  "machines_off": {
+    "seconds": 22.0125,
+    "start_tick": 3868,
+    "end_tick": 4399,
+    "events_through_tick_4352": {
+      "freeze": [
+        [
+          3910,
+          6,
+          "(25, 4)",
+          "(25, 6)"
+        ],
+        [
+          4158,
+          9,
+          "(31, 5)",
+          "(31, 5)"
+        ],
+        [
+          4218,
+          7,
+          "(27, 9)",
+          "(28, 9)"
+        ],
+        [
+          4278,
+          8,
+          "(32, 10)",
+          "(31, 9)"
+        ]
+      ],
+      "receipt": [
+        [
+          4190,
+          0,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4199,
+          1,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4253,
+          2,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4316,
+          3,
+          [
+            "crystal"
+          ]
+        ],
+        [
+          4352,
+          4,
+          [
+            "crystal"
+          ]
+        ]
+      ],
+      "loss": [
+        [
+          3909,
+          "(32, 6)"
+        ],
+        [
+          3929,
+          "(28, 7)"
+        ],
+        [
+          3989,
+          "(32, 6)"
+        ],
+        [
+          4037,
+          "(28, 7)"
+        ],
+        [
+          4286,
+          "(30, 8)"
+        ]
+      ],
+      "truck_load_crystal": [
+        [
+          3924,
+          "(26, 6)"
+        ],
+        [
+          3933,
+          "(26, 6)"
+        ],
+        [
+          3960,
+          "(28, 7)"
+        ],
+        [
+          3996,
+          "(30, 8)"
+        ],
+        [
+          4014,
+          "(32, 6)"
+        ]
+      ]
+    },
+    "all_captured_event_times": [
+      [
+        "pickup_crystal",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3909,
+        73728,
+        "(32, 6)"
+      ],
+      [
+        "freeze",
+        3910,
+        73728,
+        6,
+        "(25, 4)",
+        "(25, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3924,
+        102400,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        3929,
+        110592,
+        "(28, 7)"
+      ],
+      [
+        "truck_load_crystal",
+        3933,
+        118784,
+        "(26, 6)"
+      ],
+      [
+        "pickup_crystal",
+        3949,
+        147456,
+        "(30, 12)"
+      ],
+      [
+        "truck_load_crystal",
+        3960,
+        167936,
+        "(28, 7)"
+      ],
+      [
+        "pickup_crystal",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "loss",
+        3989,
+        221184,
+        "(32, 6)"
+      ],
+      [
+        "truck_load_crystal",
+        3996,
+        233472,
+        "(30, 8)"
+      ],
+      [
+        "truck_load_crystal",
+        4014,
+        266240,
+        "(32, 6)"
+      ],
+      [
+        "pickup_crystal",
+        4037,
+        307200,
+        "(28, 7)"
+      ],
+      [
+        "loss",
+        4037,
+        307200,
+        "(28, 7)"
+      ],
+      [
+        "freeze",
+        4158,
+        528384,
+        9,
+        "(31, 5)",
+        "(31, 5)"
+      ],
+      [
+        "receipt",
+        4190,
+        585728,
+        0,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4190,
+        585728,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4199,
+        602112,
+        1,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4199,
+        602112,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4218,
+        638976,
+        7,
+        "(27, 9)",
+        "(28, 9)"
+      ],
+      [
+        "receipt",
+        4253,
+        700416,
+        2,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4253,
+        700416,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4278,
+        749568,
+        8,
+        "(32, 10)",
+        "(31, 9)"
+      ],
+      [
+        "pickup_crystal",
+        4286,
+        761856,
+        "(30, 8)"
+      ],
+      [
+        "loss",
+        4286,
+        761856,
+        "(30, 8)"
+      ],
+      [
+        "receipt",
+        4316,
+        819200,
+        3,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4316,
+        819200,
+        "(4, 9)"
+      ],
+      [
+        "receipt",
+        4352,
+        884736,
+        4,
+        [
+          "crystal"
+        ]
+      ],
+      [
+        "deposit_crystal",
+        4352,
+        884736,
+        "(4, 9)"
+      ],
+      [
+        "freeze",
+        4386,
+        946176,
+        6,
+        "(25, 4)",
+        "(25, 5)"
+      ],
+      [
+        "freeze",
+        4398,
+        966656,
+        9,
+        "(30, 2)",
+        "(31, 5)"
+      ]
+    ],
+    "stems": {
+      "engine": {
+        "rms_dBFS": -39.79,
+        "peak_dBFS": -24.23,
+        "nonzero_samples": 1474077,
+        "clipped_samples": 0
+      },
+      "master": {
+        "rms_dBFS": -36.18,
+        "peak_dBFS": -19.1,
+        "nonzero_samples": 1939147,
+        "clipped_samples": 0
+      },
+      "freight": {
+        "rms_dBFS": -61.36,
+        "peak_dBFS": -34.86,
+        "nonzero_samples": 181142,
+        "clipped_samples": 0
+      },
+      "machine": {
+        "rms_dBFS": -39.79,
+        "peak_dBFS": -24.23,
+        "nonzero_samples": 1474077,
+        "clipped_samples": 0
+      },
+      "freeze": {
+        "rms_dBFS": -55.72,
+        "peak_dBFS": -30.08,
+        "nonzero_samples": 213318,
+        "clipped_samples": 0
+      },
+      "rock": {
+        "rms_dBFS": -34.17,
+        "peak_dBFS": -16.8,
+        "nonzero_samples": 1710244,
+        "clipped_samples": 0
+      },
+      "foot": {
+        "rms_dBFS": -46.68,
+        "peak_dBFS": -23.65,
+        "nonzero_samples": 574775,
+        "clipped_samples": 0
+      },
+      "other": {
+        "rms_dBFS": -43.64,
+        "peak_dBFS": -22.67,
+        "nonzero_samples": 1937592,
+        "clipped_samples": 0
+      },
+      "machine_post": {
+        "rms_dBFS": null,
+        "peak_dBFS": null,
+        "nonzero_samples": 0,
+        "clipped_samples": 0
+      }
+    },
+    "audible_engine_actors": [
+      4,
+      2,
+      0,
+      3,
+      1
+    ],
+    "dynamic_range": {
+      "crest_factor_dB": 17.08,
+      "active_50ms_P5_RMS_dBFS": -50.12,
+      "active_50ms_P95_RMS_dBFS": -30.91,
+      "active_50ms_P95_minus_P5_dB": 19.21
+    },
+    "master_delay": 90,
+    "master_reconstruction_error_dBFS": -97.82,
+    "recorded_freeze_bursts": [
+      {
+        "freeze_tick": 3910,
+        "guard": 6,
+        "den": "(25, 4)",
+        "audible_seconds": 0.4725,
+        "freeze_RMS_dBFS": -45.38,
+        "rest_RMS_dBFS": -28.49,
+        "freeze_to_rest_dB": -16.88,
+        "engine_RMS_dBFS": -38.17,
+        "foot_RMS_dBFS": -42.51,
+        "rock_RMS_dBFS": -28.64,
+        "freight_RMS_dBFS": -69.92,
+        "max_moving_trucks": 5,
+        "max_audible_engine_slots": 3
+      },
+      {
+        "freeze_tick": 4158,
+        "guard": 9,
+        "den": "(31, 5)",
+        "audible_seconds": 0.472,
+        "freeze_RMS_dBFS": -47.55,
+        "rest_RMS_dBFS": -36.67,
+        "freeze_to_rest_dB": -10.88,
+        "engine_RMS_dBFS": -38.38,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -37.11,
+        "freight_RMS_dBFS": null,
+        "max_moving_trucks": 5,
+        "max_audible_engine_slots": 3
+      },
+      {
+        "freeze_tick": 4218,
+        "guard": 7,
+        "den": "(27, 9)",
+        "audible_seconds": 0.4725,
+        "freeze_RMS_dBFS": -45.14,
+        "rest_RMS_dBFS": -33.01,
+        "freeze_to_rest_dB": -12.13,
+        "engine_RMS_dBFS": -38.46,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -33.34,
+        "freight_RMS_dBFS": null,
+        "max_moving_trucks": 3,
+        "max_audible_engine_slots": 2
+      },
+      {
+        "freeze_tick": 4278,
+        "guard": 8,
+        "den": "(32, 10)",
+        "audible_seconds": 0.4724,
+        "freeze_RMS_dBFS": -46.58,
+        "rest_RMS_dBFS": -35.9,
+        "freeze_to_rest_dB": -10.68,
+        "engine_RMS_dBFS": -67.3,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -36.35,
+        "freight_RMS_dBFS": -53.46,
+        "max_moving_trucks": 2,
+        "max_audible_engine_slots": 1
+      },
+      {
+        "freeze_tick": 4386,
+        "guard": 6,
+        "den": "(25, 4)",
+        "audible_seconds": 0.5519,
+        "freeze_RMS_dBFS": -46.6,
+        "rest_RMS_dBFS": -32.03,
+        "freeze_to_rest_dB": -14.57,
+        "engine_RMS_dBFS": null,
+        "foot_RMS_dBFS": null,
+        "rock_RMS_dBFS": -32.16,
+        "freight_RMS_dBFS": null,
+        "max_moving_trucks": 0,
+        "max_audible_engine_slots": 0
+      }
+    ],
+    "freeze_events_without_separate_recorded_burst": [
+      4398
+    ]
+  }
+}

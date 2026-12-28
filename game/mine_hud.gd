@@ -8,8 +8,14 @@ signal repair_requested
 signal structure_power_requested
 signal dock_orientation_requested
 signal cancel_site_requested
+signal erosion_patch_requested
 signal road_reclaim_requested
 signal engineer_training_requested
+signal sonic_exchange_requested
+signal crew_stack_requested
+signal stack_cycle_requested
+signal truck_field_unload_requested
+signal truck_pickup_requested(kind:String)
 signal vehicle_upgrade_requested
 signal engine_upgrade_requested
 signal scanner_upgrade_requested
@@ -18,7 +24,10 @@ signal refinery_auto_requested
 signal transport_training_requested
 signal miner_evacuation_requested
 signal miner_drop_requested
+signal personal_pick_requested(kind:String)
 signal miner_tool_requested(tool: String)
+signal personal_course_menu_changed
+signal personal_course_requested(role: String)
 signal miner_belt_requested
 signal feed_worker_requested
 signal defense_alert_requested
@@ -42,6 +51,7 @@ signal rescue_notice_toggle_requested
 signal rescue_notice_focus_requested
 signal rescue_notice_dismiss_requested
 signal rescue_notice_next_requested
+signal terrain_card_requested(id:String)
 signal field_goal_focus_requested
 signal crystal_focus_requested
 signal menu_requested
@@ -65,6 +75,7 @@ const TOOLS := [
 	["dig", "Бурение", "Бесплатно", "Отметь стену для бурения или щебень для расчистки."],
 	["reinforce", "Укрепить стену", "Молоток", "Выбери стену. Свободный шахтёр установит крепь; повторный клик отменяет работу."],
 	["sonic_repellent", "Отпугнуть слизня", "Из склада", "Сначала выбери пешего шахтёра в режиме бурения. Затем включи эту команду и укажи разведанную сухую клетку."],
+	["tool_store","Полевой склад","Без материалов","Постройте дополнительный склад одним пешим шахтёром. Сюда можно сдавать добычу и приходить за инструментами."],
 	["road", "Дорожка", "1 руда", "Проложи дорожку от базы или запитанной клетки."],
 	["power_station", "Электростанция", "2 руды + 1 кр.", "Выбери клетку пола рядом с базой или сетью."],
 	["teleport_pad", "Телеплощадка", "2 руды + 1 кр.", "Нужны электростанция и свободная клетка у сети."],
@@ -106,17 +117,31 @@ const TOOLS := [
 
 # Native delayed tooltip, with the same authored tool pictograms as the rail.
 # Status is conveyed by a label as well as color, so grey is not the only cue.
+# Native tooltip invokes the read-only roster lookup on demand, not every frame.
+var reinforcement_forecast:Callable
+class ReinforcementButton extends Button:
+	var lookup:Callable
+	var wrap_text:Callable
+	func _get_tooltip(_at:Vector2)->String:
+		if not is_visible_in_tree() or not lookup.is_valid():return tooltip_text
+		var candidate:String=lookup.call()
+		var text_value:=tooltip_text if candidate.is_empty() else tooltip_text+"\n"+candidate
+		return wrap_text.call(text_value) if wrap_text.is_valid() else text_value
+
 class DependencyButton extends Button:
 	var base_tip:String=""
+	var reserve_notice:=""
+	func tip_with_notice()->String:return base_tip if reserve_notice.is_empty() else base_tip+"\n"+reserve_notice
 	var dependency_rows:Array=[]
 	var dependency_icons:Dictionary={}
 	var active_card:WeakRef
-	func set_dependencies(rows:Array,icons:Dictionary)->void:
+	func set_dependencies(rows:Array,icons:Dictionary,notice:="")->void:
+		reserve_notice=notice
 		dependency_rows=rows
 		dependency_icons=icons
 		var details:PackedStringArray=[]
 		for row in rows:details.append(("✓ " if row.ready else "○ ")+row.name+" · "+row.status)
-		var message:=base_tip+("\nНеобходимые постройки:\n"+"\n".join(details) if not details.is_empty() else "")
+		var message:=tip_with_notice()+("\nНеобходимые постройки:\n"+"\n".join(details) if not details.is_empty() else "")
 		if tooltip_text!=message:tooltip_text=message
 		# The pointer can stay over the button as a foundation finishes or a
 		# power consumer changes state. Refresh an existing native card too.
@@ -124,7 +149,7 @@ class DependencyButton extends Button:
 		if is_instance_valid(opened) and not rows.is_empty():
 			var column:=opened.get_child(0) as VBoxContainer
 			if column.get_child_count()==rows.size()+2:
-				column.get_child(0).text=base_tip
+				column.get_child(0).text=tip_with_notice()
 				for i in rows.size():_apply_row(column.get_child(i+2),rows[i])
 	func _apply_row(line:HBoxContainer,row:Dictionary)->void:
 		var icon:TextureRect=line.get_child(0)
@@ -148,7 +173,7 @@ class DependencyButton extends Button:
 		column.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		panel.add_child(column)
 		var title:=Label.new()
-		title.text=base_tip
+		title.text=tip_with_notice()
 		title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		title.custom_minimum_size.x=270
 		title.add_theme_font_size_override("font_size",13)
@@ -195,13 +220,20 @@ var _tool_page := "mine"
 var _page_caption: Label
 var _page_buttons: Dictionary = {}
 var _flight: Panel
+var _defense_auto_guard := false
 var _defense_button: Button
 var _defense_available := false
 var _freezer_available := false
 var _pusher_available := false
+var _light_guard_available := false
+var _light_guard_spent := false
+var _sonic_exchange:Button
+var _exchange_kind:=""
+var _sonic_available:=false
 var _spanner_available := false
 var _defense_active := false
 var _steering: Control
+var _home_cycle_button: Button
 var _crew_vitals_button: Button
 var _priority: Panel
 var _resource_controls: Control
@@ -214,18 +246,36 @@ var _split_jobs_button: Button
 var _resource_priority_state: Array = []
 var _priority_show_auto := false
 var _priority_has_order := false
+var _terrain_card_panel: Panel
+var _terrain_card_title: Label
+var _terrain_card_status: Label
+var _terrain_card_close: Button
+var _terrain_card_scroll: ScrollContainer
+var _terrain_card_rows: VBoxContainer
+var _terrain_card_buttons: Dictionary = {}
+var _terrain_card_reasons: Dictionary = {}
+var _terrain_card_info: Dictionary = {}
+var _terrain_card_ids: Array = []
 var _inspection: Panel
 var _miner_evacuation: Button
 var _miner_drop: Button
+var _personal_pick_keys:Dictionary={}
 var _miner_dock: Panel
 var _food_label: Label
 var _food_action: Button
 var _food_gauge: Control
 var _food_percent := -1
 var _food_state := "unavailable"
+var _group_food_total := 0
+var _group_food_ready := 0
+var _group_food_explanation := ""
+var _group_food_drawn := false
 
 var _miner_label: Label
 var _miner_task := ""
+var _miner_command_hint := ""
+var _miner_personal_wall := false
+var _miner_personal_rubble := false
 var _miner_custom_name:=""
 var _miner_rename_allowed:=false
 var _miner_shield_label: Label
@@ -314,8 +364,12 @@ var _return_water := false
 var _return_ore:=0
 var _return_building:=false
 var _return_reason:=""
+var _return_loaded:=false
+var _return_primary_relocation:=false
 var _parking_mode := ""
 var _parking_vehicle := ""
+var _parking_hull:=-1
+var _parking_windup:=0
 var _parking_available := false
 var _parking_pending := false
 var _reinforcement_button: Button
@@ -323,6 +377,7 @@ var _main_recruit_button: Button
 var _main_recruit_glyph: TextureRect
 var _main_recruit_offered := false
 var _reinforcement_port := false
+var _reinforcement_exit_blocked := false
 var _reinforcement_powered := false
 var _reinforcement_count := 0
 var _reinforcement_limit := 0
@@ -366,6 +421,18 @@ var _ore_per_stud := 5
 var _refinery_phase := ""
 var _refinery_arrived := 0
 var _vehicle_action: Button
+var _truck_load_status:=""
+var _truck_load_kind:=""
+var _crew_stack_position:=Vector2i.ZERO
+var _crew_stack_cycle:Button
+var _stack_cycle:Button
+var _stack_position:=Vector2i.ZERO
+var _truck_load_title:Label
+var _truck_load_ore:Button
+var _truck_load_crystal:Button
+var _truck_field_status:=""
+var _truck_field_units:=0
+var _truck_field_capacity:=0
 var _upgrade_vehicle_kind := ""
 var _vehicle_upgraded := false
 var _vehicle_upgrade_pending := false
@@ -380,6 +447,10 @@ var _dock_heading_button: Button
 var _site_materials:= ""
 var _site_material_label:Label
 var _site_cancel:Button
+var _erosion_patch_label:Label
+var _erosion_patch_button:Button
+var _erosion_patch_active:=false
+var _erosion_patch_affordable:=false
 var _road_reclaim_label: Label
 var _road_reclaim_button: Button
 var _road_reclaim_active := false
@@ -404,6 +475,8 @@ var _power_actual := false
 var _power_manual_off := false
 var _repair_pending := false
 var _repair_waiting := false
+var _repair_assignee := 0
+var _repair_work := -1
 var _auto_button: Button
 var _job_rows: Dictionary = {}
 var _job_disclosure: Button
@@ -437,6 +510,12 @@ var _belt_slots := 0
 var _belt_available := false
 var _belt_training := false
 var _belt_action: Button
+const COURSE_NAMES:={"driver":"Водитель","pilot":"Пилот","sailor":"Моряк","engineer":"Инженер","geologist":"Геолог","explosives":"Взрывник"}
+const COURSE_STATES:={"ready":"Начать обучение этого шахтёра.","learned":"Уже обучен.","training":"Учится.","busy":"Сначала завершите текущее задание.","level":"Нужен склад II уровня.","dark":"На станции нет питания.","occupied":"Станция обучает другого шахтёра.","bay_busy":"Рабочее место мастерской занято.","no_route":"До станции нет разведанного пути."}
+var _course_action:Button
+var _course_keys:Dictionary={}
+var _courses:Dictionary={}
+var _course_open:=false
 
 var _status: Label
 var _erosion_warning: Label
@@ -469,15 +548,21 @@ var _report_heading: Label
 var _result: Label
 var _report_runtime: Label
 var _report_survey: Label
+var _ledger_button:Button
+var _ledger:Label
 var _finale_epilogue: Label
 var _report_scene: Button
 var _homecoming:Control
 var _report_replay: Button
+signal profile_retry_requested
+var _profile_retry:Button
 var _report_menu: Button
 var _campaign_finale := false
 var _campaign_finale_stock := -1
 var _mode := "dig"
 var _last_state: Array = []
+var _critical_oxygen_phase: int = -1
+
 var _last_inspection_state: Array = []
 var _inspection_depth := 0
 var _inspection_draws := 0
@@ -490,6 +575,10 @@ const CLASSIC_HINTS := {
 	"power_station": "После улучшения телеплощадки выбери свободную клетку рядом с сетью.",
 }
 
+# 0 = historic recipe; 1 = offer ore; 2 = offer the refinery-block alternative.
+var _bulk_price:=0
+var _bulk_refinery:=false
+var _bulk_super:=false
 var _classic_power := false
 var _classic_grinder_delivery:=false
 var _dynamite_allowed := false
@@ -497,7 +586,10 @@ var _has_piles := false
 var _fence_enabled := false
 var _slug_repellent_allowed := false
 var _allowed_modes: Array = []
+var _field_store_enabled:=false
 var _empty_scout_enabled:=false
+var _empty_digger_enabled:=false
+var _light_fleet_only:=false
 var _has_air_limit := false
 var _has_water := false
 var _has_rescue_goal := false
@@ -525,6 +617,13 @@ func _ready() -> void:
 		var key := _button(_steering, spec[0], func(): view_requested.emit(id))
 		key.tooltip_text = spec[3]
 		_place(key, spec[2].x, spec[2].y, 28, 27)
+	# This camera command occupies the former decorative centre of the
+	# steering pad; there is no new panel or change to its footprint.
+	_home_cycle_button = _button(_steering, "", func(): view_requested.emit("home_cycle"))
+	_home_cycle_button.accessibility_name = "К базе/объектам (Home)"
+	_home_cycle_button.draw.connect(_draw_home_cycle_glyph)
+	_home_cycle_button.tooltip_text = "К базе/объектам · Home\nПервое нажатие: известный основной склад. Повторно: другие разведанные строения; если их нет — видимый экипаж. Только камера."
+	_place(_home_cycle_button, 43, 40, 28, 27)
 	_crew_vitals_button = _button(_root,"Экипаж · U",func():view_requested.emit("crew_vitals"))
 	_crew_vitals_button.add_theme_font_size_override("font_size",12)
 	_crew_vitals_button.toggle_mode = true
@@ -532,6 +631,10 @@ func _ready() -> void:
 	_crew_vitals_button.hide()
 	_miner_dock = _panel(_root)
 	_miner_label = _label(_miner_dock, "", 13, MINT)
+	_crew_stack_cycle=_button(_miner_dock,"",func():crew_stack_requested.emit())
+	_crew_stack_cycle.add_theme_font_size_override("font_size",12)
+	_crew_stack_cycle.tooltip_text="Выбрать следующего пешего шахтёра в этой точке. Это не приказ группе."
+	_crew_stack_cycle.hide()
 	_miner_label.mouse_filter=Control.MOUSE_FILTER_STOP
 	_place(_miner_label, 12, 6, 212, 19)
 	_miner_shield_label = _label(_miner_dock, "", 11, MINT)
@@ -551,18 +654,31 @@ func _ready() -> void:
 	_miner_drop=_button(_miner_dock,"Оставить груз",func():miner_drop_requested.emit())
 	_miner_drop.add_theme_font_size_override("font_size",12)
 	_miner_drop.hide()
-	for item in [["drill", "Бур", "бур"], ["shovel", "Лопата", "лопату"], ["hammer", "Молоток", "молоток"], ["freezer", "Заморозка", "заморозку"], ["pusher", "Толкатель", "толкатель"], ["spanner","Ключ","гаечный ключ"]]:
+	for mineral:String in ["ore","crystal"]:
+		var key:=_button(_miner_dock,"",func():personal_pick_requested.emit(mineral))
+		key.add_theme_font_size_override("font_size",12);key.hide();_personal_pick_keys[mineral]=key
+	for item in [["drill", "Бур", "бур"], ["shovel", "Лопата", "лопату"], ["hammer", "Молоток", "молоток"], ["freezer", "Заморозка", "заморозку"], ["pusher", "Толкатель", "толкатель"], ["spanner","Ключ","гаечный ключ"],["sonic","Отпугиватель","отпугиватель"],["light_guard","Световой луч","световой луч"]]:
 		var id: String = item[0]
 		var key := _button(_miner_dock, "", func(): miner_tool_requested.emit(id))
 		key.add_theme_font_size_override("font_size", 11)
 		var x := 8 + 74 * _miner_buttons.size()
 		_place(key, x, 27, 72, 26)
 		_miner_buttons[id] = [key, item[1], item[2]]
-		if id in ["freezer","pusher","spanner"]:
+		if id in ["freezer","pusher","spanner","sonic","light_guard"]:
 			key.hide()
+	_sonic_exchange=_button(_miner_dock,"",func():sonic_exchange_requested.emit())
+	_sonic_exchange.add_theme_font_size_override("font_size",11);_sonic_exchange.hide()
 	_belt_action = _button(_miner_dock, "", func(): miner_belt_requested.emit())
 	_belt_action.add_theme_font_size_override("font_size", 12)
 	_belt_action.hide()
+	_course_action=_button(_miner_dock,"Курсы",func():
+		_course_open=not _course_open
+		personal_course_menu_changed.emit()
+		_refresh_miner())
+	_course_action.add_theme_font_size_override("font_size",12);_course_action.hide()
+	for role:String in COURSE_NAMES:
+		var b:=_button(_miner_dock,COURSE_NAMES[role],func():personal_course_requested.emit(role))
+		b.add_theme_font_size_override("font_size",11);b.hide();_course_keys[role]=b
 	_food_label = _label(_miner_dock, "", 12, AMBER)
 	_food_label.hide()
 	_place(_food_label, 54, 59, 76, 22)
@@ -593,7 +709,18 @@ func _ready() -> void:
 	_training = _button(_inspection, "Обучить", func(): engineer_training_requested.emit())
 	_training.tooltip_text = "Поручить свободному шахтёру обучение на инженера."
 	_vehicle_info = _label(_inspection, "", 13, WHITE)
-	_vehicle_action = _button(_inspection, "Улучшить", func(): vehicle_upgrade_requested.emit())
+	_stack_cycle=_button(_inspection,"",func():stack_cycle_requested.emit())
+	_stack_cycle.add_theme_font_size_override("font_size",12)
+	_stack_cycle.tooltip_text="Выбрать следующую из машин, стоящих в этой точке."
+	_stack_cycle.hide()
+	_truck_load_title=_label(_inspection,"Загрузить",12,MINT)
+	_truck_load_ore=_button(_inspection,"Руда",func():truck_pickup_requested.emit("ore"))
+	_truck_load_crystal=_button(_inspection,"Кристалл",func():truck_pickup_requested.emit("crystal"))
+	for b in [_truck_load_ore,_truck_load_crystal]:b.add_theme_font_size_override("font_size",12)
+
+	_vehicle_action = _button(_inspection, "Улучшить", func():
+		if not _truck_field_status.is_empty():truck_field_unload_requested.emit()
+		else:vehicle_upgrade_requested.emit())
 	_vehicle_action.add_theme_font_size_override("font_size", 12)
 	_engine_info = _label(_inspection, "", 13, WHITE)
 	_engine_action = _button(_inspection, "За 15 руды", func(): engine_upgrade_requested.emit())
@@ -629,7 +756,7 @@ func _ready() -> void:
 	_scout_status.hide()
 	_reinforcement_label = _label(_inspection, "", 13, Color("#abdfe9"))
 	_reinforcement_label.hide()
-	_reinforcement_button = _button(_inspection, "Пополнение", func(): reinforcement_requested.emit())
+	_reinforcement_button = _ship_button(_inspection, "Пополнение", func(): reinforcement_requested.emit())
 	_reinforcement_button.add_theme_font_size_override("font_size", 11)
 	_reinforcement_button.hide()
 	_parking_label = _label(_inspection, "", 13, Color("#abdfe9"))
@@ -683,6 +810,11 @@ func _ready() -> void:
 	_site_material_label=_label(_inspection,"",11,Color("#abdfe9"))
 	_site_cancel=_button(_inspection,"Отменить стройку",func():cancel_site_requested.emit())
 	_site_material_label.hide();_site_cancel.hide()
+	_erosion_patch_label=_label(_inspection,"Эрозия",12,Color("#edc399"))
+	_erosion_patch_button=_button(_inspection,"Ремонт · 2 руды",func():erosion_patch_requested.emit())
+	_erosion_patch_button.add_theme_font_size_override("font_size",11)
+	_erosion_patch_button.tooltip_text="Доставить две единицы руды и временно остановить эрозию. Лаву вернуть нельзя."
+	_erosion_patch_label.hide();_erosion_patch_button.hide()
 	_road_reclaim_label = _label(_inspection, "Дорожка", 12, Color("#abdfe9"))
 	_road_reclaim_button = _button(_inspection, "Разобрать · +2 руды", func(): road_reclaim_requested.emit())
 	_road_reclaim_button.add_theme_font_size_override("font_size", 11)
@@ -843,7 +975,7 @@ func _ready() -> void:
 	_rescue_notice_panel.hide()
 	_page_caption = _label(_rail, "", 12, AMBER)
 	_page_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_main_recruit_button=_button(_rail,"",func():main_reinforcement_requested.emit())
+	_main_recruit_button=_ship_button(_rail,"",func():main_reinforcement_requested.emit())
 	_main_recruit_button.hide()
 	_main_recruit_button.disabled=true
 	_main_recruit_glyph=TextureRect.new()
@@ -878,6 +1010,7 @@ func _ready() -> void:
 		var badge := _label(button, hotkey, 11, AMBER)
 		_tools[id] = [button, title, cost, glyph, badge]
 
+	_init_terrain_card()
 	_victory = _panel(_root, MINT)
 	_victory.visible = false
 	_report_badge = _label(_victory, "ЭКСПЕДИЦИЯ   /   ОТЧЁТ", 13, MINT)
@@ -885,6 +1018,15 @@ func _ready() -> void:
 	_result = _label(_victory, "", 15, DIM)
 	_report_runtime = _label(_victory, "", 15, WHITE)
 	_report_survey = _label(_victory, "", 15, WHITE)
+	_ledger = _label(_victory,"",14,WHITE)
+	_ledger.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	_ledger.mouse_filter=Control.MOUSE_FILTER_PASS # Show the methodology tooltip on the expanded ledger.
+	_ledger.hide()
+	_ledger_button=_button(_victory,"Сводка базы",func():
+		_ledger.visible=not _ledger.visible
+		_ledger_button.text="Свернуть" if _ledger.visible else "Сводка базы"
+		_layout())
+	_ledger_button.focus_mode=Control.FOCUS_ALL
 	_finale_epilogue = _label(_victory, "Кристаллов хватит, чтобы запустить\nдвигатели и взять курс домой.", 15, WHITE)
 	_finale_epilogue.hide()
 	for label in [_report_badge, _report_heading, _result, _report_runtime, _report_survey, _finale_epilogue]:
@@ -895,7 +1037,9 @@ func _ready() -> void:
 	_report_replay = _button(_victory, "Сыграть ещё", func(): restart_requested.emit())
 	_report_menu = _button(_victory, "К списку миссий", func(): report_menu_requested.emit())
 	_report_scene = _button(_victory, "Посмотреть финал", _open_homecoming)
-	for b in [_report_replay,_report_menu,_report_scene]:b.focus_mode=Control.FOCUS_ALL
+	_profile_retry=_button(_victory,"",func():profile_retry_requested.emit())
+	_profile_retry.hide()
+	for b in [_report_replay,_report_menu,_report_scene,_profile_retry]:b.focus_mode=Control.FOCUS_ALL
 	_report_scene.hide()
 	_root.resized.connect(_layout)
 	_refresh_tools()
@@ -911,19 +1055,25 @@ func set_live_objective(text_: String) -> void:
 # must fit at the bottom of the playable scene before the first player action.
 var _field_intro: String = ""
 var _field_briefing: String = ""
+var field_objective: String = "" # Canonical goal configured for this exact expedition or restored slot.
+var _recovery_name: String = ""
 var _last_status_value: String = ""
 
-func configure(title: String, objective: String, field_intro: String = "", field_briefing: String = "") -> void:
+func configure(title: String, objective: String, field_intro: String = "", field_briefing: String = "", recovery_name: String = "") -> void:
+	set_terrain_card({})
 	_dependency_sim=null
 	_dependency_hover=""
 	for id in DEPENDENCY_TOOLS:
 		if _tools.has(id):_tools[id][0].set_dependencies([], {})
 	_field_intro = field_intro
 	_field_briefing = field_briefing
+	field_objective = objective
+	_recovery_name = recovery_name
 	_last_status_value = ""
 	set_structure_integrity(-1)
 	set_structure_power_inspection(false, false, false)
 	set_dock_orientation_inspection(false, "")
+	set_erosion_patch_inspection(false,false)
 	set_road_reclaim_inspection(false, false)
 	set_engineer_training(false, false, 0)
 	set_vehicle_upgrade("", false, false)
@@ -933,8 +1083,10 @@ func configure(title: String, objective: String, field_intro: String = "", field
 	set_miner_inspection(-1, [], "")
 	set_miner_shield_inspection(false, 0)
 	set_food_inspection(-1.0, "unavailable")
+	set_group_food_inspection(0,0,"")
 	set_defense_alert_inspection(false, false)
 	set_freezer_available(false)
+	set_light_guard_inspection(false,false)
 	set_resource_priority_inspection(false, "map", true, true)
 	set_explosives_training(false, false, false, 0, 0)
 	set_stationary_mining_inspection(false, false, false, 0, 0)
@@ -965,11 +1117,16 @@ func configure(title: String, objective: String, field_intro: String = "", field
 		_erosion_warning.hide()
 		_rockfall_warning.hide()
 		_victory.hide()
+		_ledger.hide()
+		_ledger_button.text="Сводка базы"
 		_finale_epilogue.hide()
 		_report_scene.hide()
 		_foot.show()
 		_rail.show()
 		_oxygen.hide()
+		_bulk_refinery=false
+		_bulk_super=false
+		_bulk_price=0
 		_classic_power = false
 		_classic_grinder_delivery=false
 		_dynamite_allowed = false
@@ -982,6 +1139,139 @@ func configure(title: String, objective: String, field_intro: String = "", field
 		_layout()
 		_last_state.clear()
 
+
+# Optional, read-only terrain inspector. Each control emits an exact intent
+# rather than inferring a toggle from the current caption or hover target.
+func _init_terrain_card() -> void:
+	_terrain_card_panel = _panel(_root, AMBER)
+	_terrain_card_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_terrain_card_title = _label(_terrain_card_panel, "", 16, AMBER)
+	_terrain_card_close = _button(_terrain_card_panel, "Закрыть", func(): terrain_card_requested.emit("close"))
+	_terrain_card_close.focus_mode = Control.FOCUS_ALL
+	_terrain_card_close.accessibility_name = "Закрыть карточку участка"
+	_terrain_card_close.tooltip_text = "Закрыть карточку без изменения задания."
+	_terrain_card_scroll = ScrollContainer.new()
+	_terrain_card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_terrain_card_scroll.follow_focus = true
+	_terrain_card_panel.add_child(_terrain_card_scroll)
+	_terrain_card_rows = VBoxContainer.new()
+	_terrain_card_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_terrain_card_rows.add_theme_constant_override("separation", 5)
+	_terrain_card_scroll.add_child(_terrain_card_rows)
+	_terrain_card_status = _label(_terrain_card_rows, "", 14, WHITE)
+	_terrain_card_status.clip_text = false
+	_terrain_card_status.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_terrain_card_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_terrain_card_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_terrain_card_panel.hide()
+
+func _terrain_intent(id:String) -> void:
+	if _terrain_card_panel.is_visible_in_tree() and _terrain_card_buttons.has(id) and not _terrain_card_buttons[id].disabled:
+		terrain_card_requested.emit(id)
+
+func set_terrain_card(info:Dictionary) -> void:
+	if not is_instance_valid(_terrain_card_panel):return
+	if info == _terrain_card_info:
+		if info.is_empty():_terrain_card_panel.hide()
+		return
+	var was_visible:=_terrain_card_panel.visible
+	var focus_id := ""
+	var owner := get_viewport().gui_get_focus_owner()
+	if owner==_terrain_card_close:focus_id="close"
+	else:
+		for id in _terrain_card_buttons:
+			if _terrain_card_buttons[id]==owner:focus_id=id;break
+	_terrain_card_info=info.duplicate(true)
+	if info.is_empty() or (is_instance_valid(_victory) and _victory.visible):
+		_terrain_card_panel.hide()
+		_terrain_card_info.clear()
+		return
+	_terrain_card_title.text=str(info.get("title","Участок"))
+	_terrain_card_title.tooltip_text=_terrain_card_title.text
+	_terrain_card_status.text=str(info.get("status",""))
+	_terrain_card_status.visible=not _terrain_card_status.text.is_empty()
+	var commands:Array=info.get("commands",[])
+	var ids:Array=commands.map(func(command):return str(command.get("id","")))
+	if ids!=_terrain_card_ids:
+		for node in _terrain_card_rows.get_children():
+			if node!=_terrain_card_status:
+				_terrain_card_rows.remove_child(node)
+				node.queue_free()
+		_terrain_card_buttons.clear()
+		_terrain_card_reasons.clear()
+		_terrain_card_ids=ids.duplicate()
+		for id:String in ids:
+			var button:=_button(_terrain_card_rows,"",_terrain_intent.bind(id))
+			button.clip_text=true
+			button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+			button.focus_mode=Control.FOCUS_ALL
+			button.custom_minimum_size.y=30
+			_terrain_card_buttons[id]=button
+			var reason:=_label(_terrain_card_rows,"",13,DIM)
+			reason.clip_text=false
+			reason.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+			reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			reason.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			_terrain_card_reasons[id]=reason
+	for command in commands:
+		var id:String=str(command.get("id",""))
+		var button:Button=_terrain_card_buttons[id]
+		button.text=str(command.get("label",id))
+		button.disabled=not bool(command.get("enabled",false))
+		var reason:Label=_terrain_card_reasons[id]
+		reason.text=str(command.get("reason",""))
+		reason.visible=not reason.text.is_empty()
+		button.tooltip_text=button.text+("\n"+reason.text if reason.visible else "")
+		button.accessibility_name=button.text
+		# Reason is visible text (including for touch users), not hover only.
+		button.accessibility_description=reason.text
+	var focus_order:Array=[_terrain_card_close]
+	for id in ids:
+		if not _terrain_card_buttons[id].disabled:focus_order.append(_terrain_card_buttons[id])
+	for i in focus_order.size():
+		var node:Button=focus_order[i]
+		node.focus_previous=node.get_path_to(focus_order[posmod(i-1,focus_order.size())])
+		node.focus_next=node.get_path_to(focus_order[(i+1)%focus_order.size()])
+		node.focus_neighbor_top=node.focus_previous
+		node.focus_neighbor_bottom=node.focus_next
+	_terrain_card_panel.show()
+	_layout_terrain_card()
+	if not was_visible or focus_id=="close":_terrain_card_close.grab_focus()
+	elif not focus_id.is_empty():
+		if _terrain_card_buttons.has(focus_id) and not _terrain_card_buttons[focus_id].disabled:_terrain_card_buttons[focus_id].grab_focus()
+		else:_terrain_card_close.grab_focus()
+
+func _layout_terrain_card() -> void:
+	if not is_instance_valid(_terrain_card_panel) or not _terrain_card_panel.visible:return
+	if _victory.visible:
+		set_terrain_card({});return
+	var left:=280.0 # clear independent radar and toolbar
+	var right:=_rail.position.x-8.0
+	if _priority.visible and _priority.position.x>left:right=minf(right,_priority.position.x-8.0)
+	var width:=minf(388.0,right-left)
+	if width<210.0:
+		left=maxf(72.0,right-252.0)
+		width=maxf(210.0,right-left)
+	var x:=left+(right-left-width)*0.5
+	var y:=12.0
+	var bottom:=_foot.position.y-10.0
+	# Normally terrain and object selection are mutually exclusive, but a
+	# changing live inspector must never be obscured by the terrain card.
+	for panel in [_inspection,_miner_dock,_rescue_notice_panel]:
+		if panel.visible and x<panel.position.x+panel.size.x+5.0 and x+width>panel.position.x-5.0:
+			bottom=minf(bottom,panel.position.y-6.0)
+	# Fit a short card to its contents. Long reasons use the internal
+	# scroll area rather than expanding over the rest of the HUD.
+	var line_chars:=maxf(16.,(width-38.)/6.8)
+	var desired:=60.0 + _terrain_card_ids.size()*35.0
+	if _terrain_card_status.visible:desired+=5.0+18.0*maxf(1.,ceilf(_terrain_card_status.text.length()/line_chars))
+	for reason:Label in _terrain_card_reasons.values():
+		if reason.visible:desired+=5.0+17.0*maxf(1.,ceilf(reason.text.length()/line_chars))
+	var height:=clampf(minf(bottom-y,desired),96.0,410.0)
+	_place(_terrain_card_panel,x,y,width,height)
+	_place(_terrain_card_title,12,7,width-104,30)
+	_place(_terrain_card_close,width-90,8,78,28)
+	_place(_terrain_card_scroll,12,42,width-24,height-53)
 
 func blocks_crew_pointer(point: Vector2) -> bool:
 	if not visible or not is_instance_valid(_root):
@@ -1047,14 +1337,17 @@ func select_mode(mode: String) -> void:
 			return
 
 
-func set_site_inspection(materials:String)->void:
+func set_site_inspection(materials:String,patch:=false)->void:
+	if is_instance_valid(_site_cancel):_site_cancel.text="Отменить ремонт" if patch else "Отменить стройку"
 	_site_materials=materials
 	if is_node_ready():_refresh_inspection()
 
-func set_structure_integrity(percent: int, pending := false, waiting := false) -> void:
+func set_structure_integrity(percent:int, pending:=false, waiting:=false, assignee:=0, work:=-1) -> void:
 	_selected_integrity = -1 if percent < 0 else clampi(percent, 0, 100)
 	_repair_pending = pending
 	_repair_waiting = waiting
+	_repair_assignee = assignee if pending else 0
+	_repair_work = clampi(work,-2,99) if pending else -1
 	if is_node_ready():
 		_refresh_inspection()
 
@@ -1066,6 +1359,24 @@ func set_engineer_training(available: bool, pending: bool, count: int) -> void:
 	if is_node_ready():
 		_refresh_inspection()
 
+
+func set_crew_stack(index:int,count:int)->void:
+	var v:=Vector2i(index,count) if count>1 else Vector2i.ZERO
+	if _crew_stack_position==v:return
+	_crew_stack_position=v;_refresh_miner()
+
+func set_stack_position(index:int,count:int)->void:
+	var v:=Vector2i(index,count) if count>1 else Vector2i.ZERO
+	if _stack_position==v:return
+	_stack_position=v;_refresh_inspection()
+
+func set_truck_pickup(status:String,kind:String)->void:
+	if status==_truck_load_status and kind==_truck_load_kind:return
+	_truck_load_status=status;_truck_load_kind=kind;_refresh_inspection()
+
+func set_truck_field_unload(status:String,units:int,capacity:int)->void:
+	if status==_truck_field_status and units==_truck_field_units and capacity==_truck_field_capacity:return
+	_truck_field_status=status;_truck_field_units=units;_truck_field_capacity=capacity;_refresh_inspection()
 
 func set_vehicle_upgrade(kind: String, upgraded: bool, pending: bool, engine_available := false, engine_upgraded := false, engine_pending := false, engine_cost := 15, scanner_available:=false, scanner_upgraded:=false, scanner_pending:=false,dozer_cargo_available:=false,large_dual_available:=false) -> void:
 	var next_kind := kind if kind in ["small_truck", "small_digger", "large_laser_cutter", "granite_grinder", "chrome_crusher", "hover_scout", "loader_dozer"] else ""
@@ -1111,6 +1422,15 @@ func set_transport_training(role: String, available: bool, pending: bool, driver
 		_refresh_inspection()
 
 
+func set_personal_pick_options(kinds:int,aim:String,ordered:String)->void:
+	for kind:String in _personal_pick_keys:
+		var b:Button=_personal_pick_keys[kind];var bit:=1 if kind=="ore" else 2
+		b.visible=kinds!=0 or not ordered.is_empty()
+		b.disabled=kind!=ordered if not ordered.is_empty() else ((kinds&bit)==0 and aim!=kind)
+		b.text="Отмена" if aim==kind or ordered==kind else ("Поднять руду" if kind=="ore" else "Поднять ЭК")
+		b.tooltip_text="Отменить только поручение этого шахтёра." if ordered==kind else ("Снять выбор цели." if aim==kind else "Щёлкните по клетке с этим материалом. Точно попадать в камень не нужно.")
+	if is_node_ready():_layout_miner()
+
 func set_miner_drop_inspection(active:bool,kind:String)->void:
 	if not is_node_ready():return
 	_miner_drop.visible=active
@@ -1118,25 +1438,29 @@ func set_miner_drop_inspection(active:bool,kind:String)->void:
 	_miner_drop.tooltip_text="Положить фактически поднятый ресурс на пол. Собрать его снова можно командой «Собрать»."
 	_layout_miner()
 
-func set_miner_inspection(index: int, tools: Array, pending: String, geologist: bool = false, pilot: bool = false, task: String = "", custom_name: String="", rename_allowed:=false) -> void:
-	if _miner_index == index and _miner_tools == tools and _miner_pending == pending and _miner_geologist == geologist and _miner_pilot == pilot and _miner_task == task and _miner_custom_name==custom_name and _miner_rename_allowed==rename_allowed:
+func set_miner_inspection(index: int, tools: Array, pending: String, geologist: bool = false, pilot: bool = false, task: String = "", custom_name: String="", rename_allowed:=false, personal_wall:=false, personal_rubble:=false, command_hint:="") -> void:
+	if index>=0 and _group_food_total>0:set_group_food_inspection(0,0,"")
+	if _miner_index == index and _miner_tools == tools and _miner_pending == pending and _miner_geologist == geologist and _miner_pilot == pilot and _miner_task == task and _miner_custom_name==custom_name and _miner_rename_allowed==rename_allowed and _miner_personal_wall==personal_wall and _miner_personal_rubble==personal_rubble and _miner_command_hint==command_hint:
 		return
+	if _miner_index!=index:_course_open=false
 	_miner_index = index
 	_miner_tools = tools.duplicate()
 	_miner_pending = pending
 	_miner_geologist = geologist
 	_miner_pilot = pilot
 	_miner_task = task
-	_miner_custom_name=custom_name;_miner_rename_allowed=rename_allowed
+	_miner_command_hint=command_hint
+	_miner_custom_name=custom_name;_miner_rename_allowed=rename_allowed;_miner_personal_wall=personal_wall;_miner_personal_rubble=personal_rubble
 	if is_node_ready():
 		_refresh_miner()
 
 
-func set_defense_alert_inspection(available: bool, active: bool) -> void:
-	if _defense_available == available and _defense_active == active:
+func set_defense_alert_inspection(available: bool, active: bool, auto_guard:=false) -> void:
+	if _defense_available == available and _defense_active == active and _defense_auto_guard == auto_guard:
 		return
 	_defense_available = available
 	_defense_active = active
+	_defense_auto_guard = auto_guard
 	if is_node_ready():
 		_refresh_defense()
 		_refresh_miner()
@@ -1146,7 +1470,9 @@ func set_defense_alert_inspection(available: bool, active: bool) -> void:
 func _refresh_defense() -> void:
 	_defense_button.visible = _defense_available and not _victory.visible
 	_defense_button.text = "Отбой" if _defense_active else "Тревога"
-	if _freezer_available or _pusher_available:
+	if _defense_auto_guard:
+		_defense_button.tooltip_text = "Снять тревогу. Новое повреждение здания включит её снова." if _defense_active else "Поставить шахтёров с толкателем на пост. При повреждении здания тревога включится автоматически."
+	elif _freezer_available or _pusher_available or _light_guard_available:
 		_defense_button.tooltip_text = "Снять тревогу и вернуть шахтёров к обычным задачам." if _defense_active else "Подать тревогу. Шахтёры с защитными инструментами будут на посту."
 	else:
 		_defense_button.tooltip_text = "Снять сигнал повреждения зданий." if _defense_active else "Подать тревогу. При повреждении здания тревога включится автоматически."
@@ -1162,9 +1488,10 @@ func set_miner_shield_inspection(active: bool, shield: int) -> void:
 		_refresh_miner_shield()
 
 
-func set_miner_evacuation_inspection(shown: bool, available: bool) -> void:
+func set_miner_evacuation_inspection(shown: bool, available: bool, moored: bool = false) -> void:
 	_miner_evacuation.disabled = not available
 	_miner_evacuation.tooltip_text = "Телепортировать шахтёра на корабль до конца вылазки." if available else "Нельзя эвакуировать последнего шахтёра, носильщика с грузом или занятого спецзаданием."
+	if moored:_miner_evacuation.tooltip_text = "Моряк отвечает за пришвартованный катер и не может покинуть его."
 	if _miner_evacuation.visible != shown:
 		_miner_evacuation.visible = shown
 		_layout_miner()
@@ -1178,8 +1505,15 @@ func _refresh_miner_shield() -> void:
 		var role := "Пилот" if _miner_pilot else "Геолог" if _miner_geologist else "Шахтёр"
 		var heading:="%s %d"%[role,_miner_index+1]
 		var caption:=heading if _miner_custom_name.is_empty() else _miner_custom_name
-		_miner_label.text = caption + ("" if shown else ("  ·  "+_miner_task if not _miner_task.is_empty() else "  ·  ПКМ: идти"))
-		_miner_label.tooltip_text = heading+(" · "+_miner_custom_name if not _miner_custom_name.is_empty() else "")+". "+("Сейчас: %s. "%_miner_task if not _miner_task.is_empty() else "")+"ПКМ по разведанному полу: идти."+(" Enter: имя." if _miner_rename_allowed else " Имя доступно после обучения или улучшения.")
+		_miner_label.text = (caption if not shown or not _miner_custom_name.is_empty() else "№%d"%(_miner_index+1)) + ("  ·  "+_miner_task if not _miner_task.is_empty() else "")
+		_miner_label.tooltip_text = heading+(" · "+_miner_custom_name if not _miner_custom_name.is_empty() else "")+". "+("Сейчас: %s. "%_miner_task if not _miner_task.is_empty() else "")+(_miner_command_hint if not _miner_command_hint.is_empty() else "Занят текущим действием.")+(" Enter: имя." if _miner_rename_allowed else " Имя доступно после обучения или улучшения.")
+		if _miner_task=="Ждёт приказа":
+			_miner_label.tooltip_text = "Сейчас: Ждёт приказа. Шахтёр временно остановил обычное бурение. ПКМ по разведанному полу — направить его туда. Выберите другой объект — бурение продолжится."
+		if _miner_personal_wall:
+			_miner_label.tooltip_text += " ПКМ по обычной разведанной стене — личный приказ свободному или ожидающему приказа шахтёру. ЛКМ — общая очередь."
+			if _miner_task=="Ждёт приказа":_miner_label.tooltip_text += " Повторный ПКМ по удержанной стене не снимает удержание."
+		if _miner_personal_rubble and not _miner_command_hint.is_empty():
+			_miner_label.tooltip_text += " Ctrl+ПКМ по разведанному завалу — личная расчистка. Нет лопаты? Свободный шахтёр сначала получит её на складе. Обычный ПКМ — пройти."
 	if shown and _miner_shield_drawn != _miner_shield:
 		_miner_shield_drawn = _miner_shield
 		var tint := ALERT if _miner_shield <= 25 else AMBER if _miner_shield <= 60 else MINT
@@ -1208,27 +1542,92 @@ func set_pusher_available(available:bool)->void:
 	if available==_pusher_available:return
 	_pusher_available=available
 	_refresh_miner()
+	_refresh_defense()
+
+func set_light_guard_inspection(available:bool,spent:bool)->void:
+	if _light_guard_available==available and _light_guard_spent==spent:return
+	_light_guard_available=available
+	_light_guard_spent=spent
+	_refresh_miner()
+	_refresh_defense()
+
+func set_belt_exchange(kind:String)->void:
+	if kind==_exchange_kind:return
+	_exchange_kind=kind;_refresh_miner()
+
+func set_sonic_available(value:bool)->void:
+	if value==_sonic_available:return
+	_sonic_available=value;_refresh_miner()
 
 func set_spanner_available(available:bool)->void:
 	if available==_spanner_available:return
 	_spanner_available=available
 	_refresh_miner()
 
+func set_personal_courses(courses:Dictionary)->void:
+	if courses==_courses:return
+	_courses=courses
+	if courses.is_empty():_course_open=false
+	_refresh_miner()
+
+func _group_food_active()->bool:
+	return _group_food_total>=2 and _miner_index<0
+
+
 func _refresh_miner() -> void:
+	if is_instance_valid(_crew_stack_cycle):
+		_crew_stack_cycle.visible=_miner_index>=0 and not _group_food_active() and _crew_stack_position.y>1
+		if _crew_stack_cycle.visible:_crew_stack_cycle.text="В этой клетке: %d из %d  →"%[_crew_stack_position.x,_crew_stack_position.y]
+	if is_instance_valid(_sonic_exchange):_sonic_exchange.hide()
+	if _group_food_active():
+		_miner_dock.visible=not _victory.visible
+		_miner_label.text="Выбрано: %d"%_group_food_total
+		_miner_label.tooltip_text="Выбрана группа пеших шахтёров. ПКМ по разведанному полу — идти вместе."
+		_place(_miner_label,12,6,212,19)
+		_miner_shield_label.hide();_miner_shield_bar.hide()
+		for entry in _miner_buttons.values():entry[0].hide()
+		for b in _course_keys.values():b.hide()
+		_course_action.hide();_belt_action.hide();_miner_evacuation.hide();_miner_drop.hide()
+		_layout_miner()
+		return
 	_miner_dock.visible = _miner_index >= 0 and not _victory.visible
 	if _miner_index >= 0:
 		for id in _miner_buttons:
 			var entry: Array = _miner_buttons[id]
 			var key: Button = entry[0]
-			key.visible = (_freezer_available if id=="freezer" else _pusher_available if id=="pusher" else _spanner_available if id=="spanner" else true)
+			key.visible = not _course_open and (_freezer_available if id=="freezer" else _pusher_available if id=="pusher" else _spanner_available if id=="spanner" else _sonic_available if id=="sonic" else _light_guard_available if id=="light_guard" else true)
 			var owned := _miner_tools.has(id)
 			var waiting: bool = _miner_pending == id
 			var full := _belt_slots > 0 and _miner_tools.size() >= _belt_slots
 			key.disabled = owned or not _miner_pending.is_empty() or full or _belt_training
-			var pickup_label: String = "Взять " + entry[2] if id in ["freezer","pusher"] else entry[1]
+			var pickup_label: String = "Взять " + entry[2] if id in ["freezer","pusher","sonic"] else entry[1]
 			key.text = "В очереди" if waiting else "%s ✓" % entry[1] if owned else pickup_label
 			key.tooltip_text = "Уже у шахтёра: %s." % entry[1] if owned else "Шахтёр идёт за инструментом: %s." % entry[1] if waiting else "Нет свободного места на поясе." if full else "Забрать со склада %s." % entry[2]
-			key.add_theme_color_override("font_disabled_color", MINT if owned else AMBER)
+			if id=="shovel" and _miner_personal_rubble:key.tooltip_text+=" Ctrl+ПКМ по завалу — личное поручение по расчистке."
+			if id=="light_guard":
+				key.text="Луч: израсходован (0/1)" if owned and _light_guard_spent else "Световой луч · 1/1" if owned else "В пути" if waiting else "Взять световой луч"
+				key.tooltip_text=("Импульс уже израсходован. Повторного заряда в этой вылазке нет." if owned and _light_guard_spent else
+					"Один условный импульс на шахтёра и вылазку, только по видимому монстру при тревоге. ЭК не расходуются. " + key.tooltip_text)
+			key.add_theme_color_override("font_disabled_color", MINT if owned and not (id=="light_guard" and _light_guard_spent) else AMBER)
+	_sonic_exchange.visible=_miner_index>=0 and not _course_open and _sonic_available and _exchange_kind!=""
+	if _sonic_exchange.visible:
+		_sonic_exchange.text={"sonic":"Бур → отпугиватель","drill":"Отпугиватель → бур","cancel":"Отменить обмен"}[_exchange_kind]
+		_sonic_exchange.tooltip_text="Отменить до выдачи: старый инструмент останется на поясе." if _exchange_kind=="cancel" else "Обмен в складе: "+_sonic_exchange.text+". Остальные инструменты останутся у шахтёра."
+		var sonic:Button=_miner_buttons["sonic"][0]
+		sonic.text="В пути" if _exchange_kind=="cancel" else "На поясе ✓" if _miner_tools.has("sonic") else "Нет места"
+		sonic.tooltip_text="Пояс заполнен. Для указанной замены используйте соседнюю кнопку со стрелкой." if _exchange_kind!="cancel" else "Шахтёр идёт на склад для обмена."
+	_course_action.visible=_miner_index>=0 and not _courses.is_empty()
+	_course_action.text="Назад" if _course_open else "Курсы"
+	_course_action.tooltip_text="К инструментам" if _course_open else "Выбрать специальность именно для этого шахтёра."
+	var column:=0
+	for role:String in _course_keys:
+		var b:Button=_course_keys[role]
+		b.visible=_course_open and _courses.has(role)
+		if not b.visible:continue
+		var state:String=_courses[role]
+		b.disabled=state!="ready";b.tooltip_text=COURSE_NAMES[role]+": "+str(COURSE_STATES.get(state,""))
+		b.text=COURSE_NAMES[role]+(" ✓" if state=="learned" else "")
+		_place(b,8+(column%3)*74,27+floori(column/3.0)*29,72,26);column+=1
 	_belt_action.visible = _miner_index >= 0 and _belt_slots > 0
 	_belt_action.disabled = not _belt_available
 	_belt_action.text = "%d/%d · %s" % [_miner_tools.size(), _belt_slots, "На тренировке" if _belt_training else "Улучшить пояс" if _belt_slots < 5 else "Пояс улучшен"]
@@ -1243,19 +1642,44 @@ func set_food_inspection(nutrition: float, state: String) -> void:
 	_refresh_inspection()
 
 
+# Main passes only currently selected eligible people, never vehicle or
+# other inspector data. Keep existing action signal and batch redraw key.
+func set_group_food_inspection(total:int,ready:int,explanation:String)->void:
+	_group_food_total=maxi(total,0) if total>=2 else 0
+	_group_food_ready=clampi(ready,0,_group_food_total)
+	_group_food_explanation=explanation if _group_food_total>0 else ""
+	_refresh_inspection()
+
+
 func _refresh_food() -> void:
+	var group:=_group_food_active()
+	var switched:=group!=_group_food_drawn
+	_group_food_drawn=group
+	if group:
+		_food_gauge.hide()
+		_food_label.visible=_group_food_ready==0
+		_food_label.text=_group_food_explanation if not _group_food_explanation.is_empty() else "Нет готовых шахтёров"
+		_food_label.tooltip_text=_food_label.text
+		_food_action.show()
+		_food_action.text="Покормить %d/%d"%[_group_food_ready,_group_food_total]
+		_food_action.disabled=_group_food_ready==0
+		_food_action.tooltip_text=("Отправить готовых шахтёров к доступной запитанной станции." if _group_food_ready>0 else "Нет готовых шахтёров.")+(" "+_group_food_explanation if not _group_food_explanation.is_empty() else "")
+		_refresh_miner()
+		return
 	var visible_food := _food_percent >= 0
 	_food_label.visible = visible_food
 	_food_gauge.visible = visible_food
 	_food_action.visible = visible_food
 	if visible_food:
 		_food_label.text = "Еда %d%%" % _food_percent
-		const LABELS={"no_station":"Нет станции","no_power":"Нет питания","full":"Сыт","busy":"Занят","walking":"Идёт за едой","eating":"Обедает","ready":"Покормить"}
-		const HINTS={"no_station":"Постройте станцию жизнеобеспечения и подайте на неё питание.","no_power":"Станция жизнеобеспечения есть, но не запитана.","busy":"Нужен пеший шахтёр без груза, готовый прервать работу.","full":"Этот шахтёр пока не голоден.","walking":"Шахтёр идёт к станции жизнеобеспечения.","eating":"Шахтёр ест у станции.","ready":"Отправить этого шахтёра к доступной запитанной станции."}
+		_food_label.tooltip_text=""
+		const LABELS={"no_station":"Нет станции","no_power":"Нет питания","no_route":"Нет пути","full":"Сыт","busy":"Занят","walking":"Идёт за едой","eating":"Обедает","ready":"Покормить"}
+		const HINTS={"no_station":"Постройте станцию жизнеобеспечения и подайте на неё питание.","no_power":"Станция жизнеобеспечения есть, но не запитана.","no_route":"Нет разведанного пешего пути к запитанной станции. Откройте проход или освободите вход.","busy":"Нужен пеший шахтёр без груза, готовый прервать работу.","full":"Этот шахтёр пока не голоден.","walking":"Шахтёр идёт к станции жизнеобеспечения.","eating":"Шахтёр ест у станции.","ready":"Отправить этого шахтёра к доступной запитанной станции."}
 		_food_action.text=LABELS.get(_food_state,"Недоступно")
 		_food_action.tooltip_text=HINTS.get(_food_state,"Питание недоступно.")
 		_food_action.disabled=_food_state!="ready"
 		_food_gauge.queue_redraw()
+	if switched:_refresh_miner()
 
 
 func _draw_food_gauge() -> void:
@@ -1271,19 +1695,43 @@ func _draw_food_gauge() -> void:
 
 func _layout_miner() -> void:
 	var y := _inspection.position.y if _inspection.visible else _foot.position.y
+	if _group_food_active():
+		# One row for the existing meal action; if none can go, reserve
+		# a separate short reason row. Individual tools never consume space.
+		var show_reason:=_group_food_ready==0
+		var height:=85 if show_reason else 59
+		_miner_evacuation.hide();_miner_drop.hide()
+		for b:Button in _personal_pick_keys.values():b.hide()
+		_place(_miner_dock,_inspection.position.x,y-height-6,237,height)
+		_place(_food_action,8,27,221,26)
+		_place(_food_label,12,57,212,22)
+		return
 	var defense_extra := 29 if _freezer_available or _pusher_available else 0
-	var spanner_extra:=29 if _spanner_available else 0
-	var extra := defense_extra + spanner_extra + (29 if _belt_action.visible else 0)
-	_place(_belt_action, 8, 56 + defense_extra + spanner_extra, 221, 26)
+	var light_extra:=29*int(_light_guard_available)
+	var spanner_extra:=29*int(_spanner_available)+29*int(_sonic_available)
+	var tools_extra:=(29 if _courses.size()>3 else 0) if _course_open else defense_extra+light_extra+spanner_extra
+	var extra:=tools_extra+(29 if _belt_action.visible or _course_action.visible else 0)
+	_place(_belt_action,8,56+tools_extra,141 if _course_action.visible else 221,26)
+	_place(_course_action,152 if _belt_action.visible else 8,56+tools_extra,77 if _belt_action.visible else 221,26)
 	var evac_y := (88 if _food_label.visible else 58) + extra
 	var drop_y := evac_y + (29 if _miner_evacuation.visible else 0)
-	var height := drop_y + (29 if _miner_drop.visible else 0)
+	var pick:bool=not _personal_pick_keys.is_empty() and _personal_pick_keys.ore.visible
+	var height := drop_y + (29 if _miner_drop.visible or pick else 0)
+	if _crew_stack_cycle.visible:
+		_place(_crew_stack_cycle,8,height-1,221,26);height+=29
+	if pick:
+		_place(_personal_pick_keys.ore,8,drop_y,108,25)
+		_place(_personal_pick_keys.crystal,121,drop_y,108,25)
 	_place(_miner_evacuation, 8, evac_y, 221, 25)
 	_place(_miner_drop,8,drop_y,221,25)
 	_place(_miner_dock, _inspection.position.x, y - height - 6, 237, height)
 	_place(_miner_buttons["freezer"][0], 8, 56, 105, 26)
 	_place(_miner_buttons["pusher"][0], 116, 56, 113, 26)
-	_place(_miner_buttons["spanner"][0], 8, 56+defense_extra, 221, 26)
+	_place(_miner_buttons["light_guard"][0], 8, 56+defense_extra, 221, 26)
+	_place(_miner_buttons["spanner"][0], 8, 56+defense_extra+light_extra, 221, 26)
+	var sonic_y:=56+defense_extra+light_extra+29*int(_spanner_available)
+	_place(_miner_buttons["sonic"][0],8,sonic_y,81 if _sonic_exchange.visible else 221,26)
+	_place(_sonic_exchange,94,sonic_y,135,26)
 	_place(_food_label, 54, 59 + extra, 76, 22)
 	_place(_food_gauge, 10, 62 + extra, 40, 16)
 	_place(_food_action, 135, 57 + extra, 92, 26)
@@ -1352,7 +1800,8 @@ func set_main_reinforcement(offered:bool,ready:bool,hint:String)->void:
 	_main_recruit_glyph.modulate=Color.WHITE if ready else Color("#66747e")
 	if changed:_layout()
 
-func set_reinforcement_inspection(port: bool, powered: bool, count: int, limit: int, remaining: float) -> void:
+func set_reinforcement_inspection(port: bool, powered: bool, count: int, limit: int, remaining: float, exit_blocked:=false) -> void:
+	_reinforcement_exit_blocked=exit_blocked
 	_reinforcement_port = port
 	_reinforcement_powered = powered
 	_reinforcement_count = count
@@ -1362,7 +1811,9 @@ func set_reinforcement_inspection(port: bool, powered: bool, count: int, limit: 
 		_refresh_inspection()
 
 
-func set_parking_inspection(mode: String, kind: String, available: bool, pending: bool = false) -> void:
+func set_parking_inspection(mode: String, kind: String, available: bool, pending: bool = false,hull:=-1,windup:=0) -> void:
+	_parking_hull=hull
+	_parking_windup=windup
 	_parking_mode = mode if mode in ["board", "exit","auto_board","cancel_board"] else ""
 	_parking_vehicle = kind
 	_parking_available = available
@@ -1409,14 +1860,15 @@ func set_refinery_auto_inspection(visible: bool, enabled: bool, powered: bool, i
 	_refresh_inspection()
 
 
-func set_vehicle_return_inspection(active: bool, available: bool, crystal_count: int, water := false, ore_count:=0, building:=false, reason:="") -> void:
+func set_vehicle_return_inspection(active: bool, available: bool, crystal_count: int, water := false, ore_count:=0, building:=false, reason:="", loaded:=false, primary_relocation:=false) -> void:
 	_return_active = active
 	_return_available = available
 	_return_crystals = maxi(0, crystal_count)
 	_return_water=water
 	_return_ore=ore_count
 	_return_building=building
-	_return_reason=reason
+	_return_reason=reason;_return_loaded=loaded
+	_return_primary_relocation=primary_relocation
 	_refresh_inspection()
 
 
@@ -1462,6 +1914,11 @@ func set_dock_orientation_inspection(active: bool, heading: String, plant := fal
 	_refresh_inspection()
 
 
+func set_erosion_patch_inspection(active:bool,affordable:bool)->void:
+	if _erosion_patch_active==active and _erosion_patch_affordable==affordable:return
+	_erosion_patch_active=active;_erosion_patch_affordable=affordable
+	if is_node_ready():_refresh_inspection()
+
 func set_road_reclaim_inspection(active: bool, allowed: bool,training:=true) -> void:
 	_road_reclaim_active = active
 	_road_reclaim_allowed = allowed
@@ -1484,21 +1941,21 @@ func _refresh_inspection() -> void:
 		return
 	var remaining_tenths := roundi(_reinforcement_remaining * 10.0)
 	var state := [
-		_victory.visible, _site_materials, _selected_integrity, _repair_pending, _repair_waiting, _power_active, _power_actual, _power_manual_off, _dock_orientation_active, _plant_orientation_active, _geo_orientation_active, _refinery_orientation_active, _super_orientation_active, _workshop_orientation_active, _power_layout_active, _power_layout_step, _pad_layout_active, _pad_layout_step, _support_layout_active, _dock_layout_active, _dock_layout_step, _dock_heading, _road_reclaim_active, _road_reclaim_allowed, _road_training_reclaim, _training_available, _training_pending, _engineers,
+		_victory.visible, _stack_position, _erosion_patch_active, _erosion_patch_affordable, _truck_load_status, _truck_load_kind, _truck_field_status, _truck_field_units, _truck_field_capacity, _site_materials, _selected_integrity, _repair_pending, _repair_waiting, _repair_assignee, _repair_work, _power_active, _power_actual, _power_manual_off, _dock_orientation_active, _plant_orientation_active, _geo_orientation_active, _refinery_orientation_active, _super_orientation_active, _workshop_orientation_active, _power_layout_active, _power_layout_step, _pad_layout_active, _pad_layout_step, _support_layout_active, _dock_layout_active, _dock_layout_step, _dock_heading, _road_reclaim_active, _road_reclaim_allowed, _road_training_reclaim, _training_available, _training_pending, _engineers,
 		_upgrade_vehicle_kind, _vehicle_upgraded, _vehicle_upgrade_pending, _engine_available, _engine_upgraded, _engine_pending, _engine_cost, _scanner_available, _scanner_upgraded, _scanner_pending, _dozer_cargo_available, _large_dual_available,
 		_refinery_available, _refinery_pending, _refinery_phase, _refinery_arrived, _ore_per_stud, _studs,
 		_transport_role, _transport_available, _transport_pending, _drivers, _sailors, _pilots,
 		_energy_mode, _energy_percent, _energy_pending, _energy_enabled,
 		_geology_level, _geology_range, _geology_contacts, _geology_available, _geology_pending, _geologists,
 		_scout_active, _scout_moving, _scout_airborne, _dozer_active, _dozer_state, _dozer_load, _crusher_active, _crusher_pulses,
-		_reinforcement_port, _reinforcement_powered, _reinforcement_count, _reinforcement_limit,
+		_reinforcement_port, _reinforcement_powered, _reinforcement_exit_blocked, _reinforcement_count, _reinforcement_limit,
 		_reinforcement_remaining >= 0.0, _reinforcement_remaining > 0.0, remaining_tenths,
-		_parking_mode, _parking_vehicle, _parking_available, _parking_pending,
+		_parking_mode, _parking_vehicle, _parking_available, _parking_pending, _parking_hull, _parking_windup,
 		_rapid_active, _rapid_manual, _rapid_can_toggle, _rapid_passenger, _rapid_moored,
 		_rapid_cargo_active, _rapid_cargo_kind, _rapid_cargo_take, _rapid_cargo_deliver,
-		_return_active, _return_available, _return_crystals, _return_water, _return_ore, _return_building, _return_reason,
+		_return_active, _return_available, _return_crystals, _return_water, _return_ore, _return_building, _return_reason, _return_loaded, _return_primary_relocation,
 		_carrier_active, _carrier_loaded, _carrier_loadable, _carrier_moving, _carrier_foot_loaded,
-		_food_percent, _food_state,
+		_food_percent, _food_state, _group_food_total, _group_food_ready, _group_food_explanation, _miner_index,
 		_refinery_auto_visible, _refinery_auto_enabled, _refinery_auto_powered, _refinery_auto_input, _refinery_auto_recipe,
 		_explosives_active, _explosives_available, _explosives_pending, _explosives_qualified, _explosives_level,
 		_stationary_mining_active, _stationary_mining_powered, _stationary_mining_aiming, _stationary_mining_left, _stationary_mining_max, _stationary_mining_can_arm,
@@ -1509,12 +1966,15 @@ func _refresh_inspection() -> void:
 	_inspection_draws += 1
 	var previous_inspection := Rect2(_inspection.position, _inspection.size)
 	var inspection_was_visible := _inspection.visible
+	var previous_group:=Rect2(_miner_dock.position,_miner_dock.size) if _group_food_drawn and _miner_dock.visible else Rect2()
 	_refresh_food()
 	var can_train := _training_available or _training_pending
 	var has_structure := _selected_integrity >= 0
-	var has_vehicle := not _upgrade_vehicle_kind.is_empty()
+	var has_vehicle := not _upgrade_vehicle_kind.is_empty() or not _truck_field_status.is_empty()
 	var can_refine := _refinery_available or _refinery_pending or _refinery_phase == "offline"
-	_inspection.visible = (not _site_materials.is_empty() or has_structure or can_train or _engineers > 0 or has_vehicle or can_refine or not _transport_role.is_empty() or not _energy_mode.is_empty() or _geology_level > 0 or _geology_pending or _geology_available or _scout_active or _dozer_active or _crusher_active or _reinforcement_port or _reinforcement_remaining >= 0.0 or not _parking_mode.is_empty() or _carrier_active or _stationary_mining_active or _explosives_active or _refinery_auto_visible or _return_active or _power_active or _rapid_active or _rapid_cargo_active or _dock_orientation_active or _road_reclaim_active) and not _victory.visible
+	_stack_cycle.visible=_stack_position.y>1
+	if _stack_cycle.visible:_stack_cycle.text="Машина %d из %d  →"%[_stack_position.x,_stack_position.y]
+	_inspection.visible = (_stack_cycle.visible or not _site_materials.is_empty() or has_structure or can_train or _engineers > 0 or has_vehicle or not _truck_load_status.is_empty() or can_refine or not _transport_role.is_empty() or not _energy_mode.is_empty() or _geology_level > 0 or _geology_pending or _geology_available or _scout_active or _dozer_active or _crusher_active or _reinforcement_port or _reinforcement_remaining >= 0.0 or not _parking_mode.is_empty() or _carrier_active or _stationary_mining_active or _explosives_active or _refinery_auto_visible or _return_active or _power_active or _rapid_active or _rapid_cargo_active or _dock_orientation_active or _road_reclaim_active or _erosion_patch_active) and not _victory.visible
 	_refinery_label.visible = can_refine
 	_refinery_action.visible = can_refine
 	var may_cancel := _refinery_pending and _refinery_phase != "refinery_output"
@@ -1582,6 +2042,20 @@ func _refresh_inspection() -> void:
 		_vehicle_info.add_theme_color_override("font_color", MINT if _vehicle_upgraded else WHITE)
 		_vehicle_action.text = ("Отменить" if dozer or _large_dual_available else "В мастерской") if _vehicle_upgrade_pending and not _engine_pending and not _scanner_pending else "Улучшено" if _vehicle_upgraded else "За %d руды" % cost
 		_vehicle_action.tooltip_text = "Установить второй излучатель за 25 руды: один импульс даёт вдвое больше работы по породе, прежний расход заряда." if _large_dual_available else "Установить две корзины за 5 руды. Бульдозер сможет автоматически собирать до двух ресурсов." if dozer else "Установить сканер руды и кристаллов за 5 руды. Он отмечает контакты на радаре, не открывая проход." if scanner else "Увеличить вместимость самосвала с 3 до 6 единиц за %d руды." % cost if truck else "Установить второй бур за %d руды. Скорость движения не меняется." % cost if twin else "Заказать усиленный бур за %d руды." % cost
+	if not _truck_field_status.is_empty():
+		_vehicle_info.visible=true;_vehicle_action.visible=true
+		_vehicle_info.text="В кузове: %d/%d" % [_truck_field_units,_truck_field_capacity]
+		_vehicle_info.add_theme_color_override("font_color",WHITE)
+		_vehicle_action.disabled=_truck_field_status!="ready"
+		_vehicle_action.text={"ready":"Выгрузить","loading":"Погрузка","pending":"Остановка","tipping":"Разгрузка","no_floor":"Нет места"}.get(_truck_field_status,"Выгрузить")
+		_vehicle_action.tooltip_text={"ready":"Оставить содержимое кузова здесь, не зачисляя на склад.","loading":"Дождитесь окончания погрузки.","pending":"Завершает текущий отрезок до места разгрузки.","tipping":"Кузов опускается. Груз уже на земле.","no_floor":"Нужна разведанная сухая клетка без построек и чужих заявок."}.get(_truck_field_status,"")
+	_truck_load_title.visible=not _truck_load_status.is_empty()
+	_truck_load_title.text="Заказ:" if _truck_load_status=="ordered" else "Указать:" if _truck_load_kind!="" else "Загрузить"
+	for pair in [[_truck_load_ore,"ore"],[_truck_load_crystal,"crystal"]]:
+		var button:Button=pair[0];var kind:String=pair[1]
+		button.visible=_truck_load_title.visible;button.disabled=_truck_load_status!="ready" and not (_truck_load_status=="ordered" and kind==_truck_load_kind)
+		button.text="Отмена" if kind==_truck_load_kind else ("Руда" if kind=="ore" else "Кристалл")
+		button.tooltip_text={"full":"В кузове нет места.","busy":"Дождитесь, пока машина освободится.","ordered":"Машина едет за выбранной добычей."}.get(_truck_load_status,"Укажите клетку с нужной добычей. Повторный клик отменяет выбор.")
 	_integrity_line.visible = has_structure
 	_training_label.visible = can_train or _engineers > 0
 	_training.visible = can_train
@@ -1630,18 +2104,21 @@ func _refresh_inspection() -> void:
 	var incoming := _reinforcement_remaining >= 0.0
 	_reinforcement_label.visible = _reinforcement_port or incoming
 	_reinforcement_button.visible = _reinforcement_port
-	_reinforcement_button.disabled = incoming or not _reinforcement_powered or _reinforcement_count >= _reinforcement_limit
+	_reinforcement_button.disabled = incoming or _reinforcement_exit_blocked or not _reinforcement_powered or _reinforcement_count >= _reinforcement_limit
 	_reinforcement_label.text = "Экипаж  %d/%d" % [_reinforcement_count, _reinforcement_limit]
 	if incoming:
 		_reinforcement_label.text = "Прибытие: %.1f с" % _reinforcement_remaining if _reinforcement_remaining > 0 else "Ожидает места"
 	_reinforcement_button.text = "В пути" if incoming else "Пополнение"
-	_reinforcement_button.tooltip_text = "Запросить нового шахтёра. Рядом нужна свободная клетка." if _reinforcement_powered else "Нужен подключённый и запитанный склад или телеплощадка."
+	_reinforcement_button.tooltip_text = "Вызвать шахтёра с корабля. Рядом нужна свободная клетка." if _reinforcement_powered else "Нужен подключённый и запитанный склад или телеплощадка."
+	if _reinforcement_exit_blocked:_reinforcement_button.tooltip_text="Освободите выход: рядом с выбранным складом или телеплощадкой нужна свободная клетка."
 	_parking_label.visible = not _parking_mode.is_empty()
 	_parking_action.visible = _parking_label.visible
 	_parking_action.disabled = not _parking_available or _parking_pending
 	var parked := _parking_mode in ["board","auto_board","cancel_board"]
 	var rig: String = {"rapid_rider":"Rapid Rider","cargo_carrier":"Cargo Carrier","hover_scout":"Hover Scout", "tunnel_scout":"Tunnel Scout", "small_digger":"Small Digger", "granite_grinder":"Granite Grinder","chrome_crusher":"Chrome Crusher","large_laser_cutter":"Large Laser Cutter","small_laser_cutter":"Small Laser Cutter", "small_truck":"Самосвал", "loader_dozer":"Бульдозер"}.get(_parking_vehicle, _parking_vehicle)
-	_parking_label.text = rig
+	_parking_label.text = rig if _parking_hull<0 else "%s %d%%"%[rig,_parking_hull]
+	_parking_label.tooltip_text = "" if _parking_hull<0 else "Прочность корпуса: %d%%. %s"%[_parking_hull,("Монстр замахивается! Уезжайте." if _parking_windup>0 else "Не останавливайтесь возле активного каменного монстра.") if _parking_vehicle=="small_digger" else "Не останавливайтесь возле активного лавового монстра."]
+	if _parking_windup>0:_parking_label.text+=" !"
 	_parking_action.text = "В пути" if _parking_pending else ("Моряк" if _parking_vehicle in ["rapid_rider","cargo_carrier"] else "Пилот" if _parking_vehicle=="tunnel_scout" else "Водитель") if _parking_mode=="auto_board" else "Отменить" if _parking_mode=="cancel_board" else "Сесть" if parked else "Выйти"
 	_parking_action.tooltip_text = "Сесть в выбранную машину. Нужен свободный шахтёр с подходящим навыком." if parked else "Выйти и оставить машину. Остановись на свободной сухой клетке."
 	if _parking_mode=="auto_board":_parking_action.tooltip_text="Найти свободного водителя; если никто не обучен, пройти курс в запитанной станции воздуха."
@@ -1683,13 +2160,21 @@ func _refresh_inspection() -> void:
 	_return_label.visible = _return_active
 	_return_action.visible = _return_active
 	_return_action.disabled = not _return_available
+	_return_action.text = "Перенести" if _return_primary_relocation else "На корабль"
 	_return_label.text = ("Доки · %d ЭК" if _return_water else "Возврат · %d ЭК") % _return_crystals
 	_return_action.tooltip_text = "Водитель останется на месте. Возвращённые кристаллы выпадут на землю." if _return_available else "Остановите машину без груза на свободной сухой клетке. Водитель останется, кристаллы выпадут на землю."
 	if _return_water:
 		_return_action.tooltip_text="Моряк останется на берегу. Кристаллы выпадут у доков." if _return_available else "Подведите пустой катер к запитанным докам и освободите причал и выход."
+	if _return_loaded:
+		_return_label.text="Груз + %d ЭК"%_return_crystals
+		_return_action.tooltip_text="Оставить водителя, содержимое кузова и кристаллы шасси в шахте." if _return_available else _return_reason
 	if _return_building:
 		_return_label.text="%dР · %d ЭК"%[_return_ore,_return_crystals]
 		_return_action.tooltip_text="Отправить здание на корабль. Оплаченные материалы останутся на полу; часть базы может потерять питание." if _return_available else _return_reason
+
+	if _return_primary_relocation:
+		_return_label.text="Главный склад"
+		_return_action.tooltip_text="Оставить выбранный новый склад главным и отправить прежний на корабль. Запасы и шахтёры остаются в шахте." if _return_available else _return_reason
 
 	_power_label.visible = _power_active
 	_power_action.visible = _power_active
@@ -1733,6 +2218,7 @@ func _refresh_inspection() -> void:
 	else:
 		_dock_heading_button.text="Повернуть"
 		_dock_heading_button.tooltip_text="Повернуть текущий чертёж."
+	_erosion_patch_label.visible=_erosion_patch_active;_erosion_patch_button.visible=_erosion_patch_active;_erosion_patch_button.disabled=not _erosion_patch_affordable
 	_road_reclaim_label.visible = _road_reclaim_active
 	_road_reclaim_button.visible = _road_reclaim_active
 	_road_reclaim_button.disabled = not _road_reclaim_allowed
@@ -1748,22 +2234,37 @@ func _refresh_inspection() -> void:
 	_site_material_label.text=_site_materials
 	_site_cancel.visible=_site_material_label.visible
 	_layout_inspection()
-	if inspection_was_visible != _inspection.visible or previous_inspection != Rect2(_inspection.position, _inspection.size):
+	var current_group:=Rect2(_miner_dock.position,_miner_dock.size) if _group_food_drawn and _miner_dock.visible else Rect2()
+	if inspection_was_visible != _inspection.visible or previous_inspection != Rect2(_inspection.position, _inspection.size) or previous_group!=current_group:
 		_layout_priority_panel()
 	_repair.visible = _selected_integrity >= 0 and _selected_integrity < 100
 	_repair.disabled = _repair_pending
-	_repair.text = "В работе" if _repair_pending else ("В очереди · отменить" if _repair_waiting else "Ремонт")
-	_repair.tooltip_text = "Ожидает свободного рабочего или инженера. Нажмите для отмены." if _repair_waiting else "Поручить шахтёру ремонт выбранного здания."
+	if _repair_pending:
+		var actor:="Шахтёр №%d" % _repair_assignee
+		if _repair_work==-2:
+			_repair.text="Задержка"
+			_repair.tooltip_text=actor+" временно не может продолжить работу."
+		elif _repair_work<0:
+			_repair.text="На подходе"
+			_repair.tooltip_text=actor+" идёт к выбранному зданию."
+		else:
+			_repair.text="Ремонт %d%%" % _repair_work
+			_repair.tooltip_text=actor+" ремонтирует здание. Процент показывает ход работы, не прочность."
+	else:
+		_repair.text="В очереди ×" if _repair_waiting else "Ремонт"
+		_repair.tooltip_text="Заявка на ремонт ожидает назначения. Нажмите для отмены." if _repair_waiting else "Поручить шахтёру ремонт выбранного здания."
 	if _selected_integrity >= 0:
 		_integrity_line.text = "Прочность  %d%%" % _selected_integrity
 		_integrity_line.add_theme_color_override("font_color", ALERT if _selected_integrity <= 40 else AMBER if _selected_integrity < 100 else MINT)
 
 
 func _layout_inspection() -> void:
-	var rows := 2*int(_site_material_label.visible) + int(_selected_integrity >= 0) + int(_training_label.visible) + int(_vehicle_info.visible) + int(_engine_info.visible) + int(_scanner_info.visible) + int(_refinery_label.visible) + int(_transport_label.visible) + int(_energy_label.visible) + int(_geology_label.visible) + int(_scout_status.visible) + int(_reinforcement_label.visible) + int(_parking_label.visible) + int(_carrier_label.visible) + int(_stationary_mining_label.visible) + int(_explosives_label.visible) + int(_refinery_auto_label.visible) + int(_return_label.visible) + int(_power_label.visible) + int(_rapid_label.visible) + int(_rapid_cargo_label.visible) + int(_dock_heading_label.visible) + int(_road_reclaim_label.visible)
+	var rows := int(_stack_cycle.visible) + 2*int(_site_material_label.visible) + int(_selected_integrity >= 0) + int(_training_label.visible) + int(_truck_load_title.visible) + int(_vehicle_info.visible) + int(_engine_info.visible) + int(_scanner_info.visible) + int(_refinery_label.visible) + int(_transport_label.visible) + int(_energy_label.visible) + int(_geology_label.visible) + int(_scout_status.visible) + int(_reinforcement_label.visible) + int(_parking_label.visible) + int(_carrier_label.visible) + int(_stationary_mining_label.visible) + int(_explosives_label.visible) + int(_refinery_auto_label.visible) + int(_return_label.visible) + int(_power_label.visible) + int(_rapid_label.visible) + int(_rapid_cargo_label.visible) + int(_dock_heading_label.visible) + int(_road_reclaim_label.visible) + int(_erosion_patch_label.visible)
 	var height := maxi(42, 42 + (rows - 1) * 29)
 	_place(_inspection, _inspection.position.x, _foot.position.y - height - 5, 237, height)
 	var y := 37 if _selected_integrity >= 0 else 8
+	_place(_stack_cycle,14,y,212,26)
+	if _stack_cycle.visible:y+=29
 	_place(_site_material_label,14,y,212,24)
 	_place(_site_cancel,14,y+29,212,26)
 	if _site_material_label.visible:y+=58
@@ -1775,6 +2276,8 @@ func _layout_inspection() -> void:
 	_place(_dock_heading_button, 135, y, 92, 26)
 	if _dock_heading_label.visible:
 		y += 29
+	_place(_erosion_patch_label,14,y,92,24);_place(_erosion_patch_button,110,y,117,26)
+	if _erosion_patch_label.visible:y+=29
 	_place(_road_reclaim_label, 14, y, 92, 24)
 	_place(_road_reclaim_button, 110, y, 117, 26)
 	if _road_reclaim_label.visible:
@@ -1783,6 +2286,10 @@ func _layout_inspection() -> void:
 	_place(_training, 135, y, 92, 26)
 	if _training_label.visible:
 		y += 29
+	_place(_truck_load_title,14,y,73,24)
+	_place(_truck_load_ore,86,y,59,26)
+	_place(_truck_load_crystal,149,y,78,26)
+	if _truck_load_title.visible:y+=29
 	_place(_vehicle_info, 14, y, 118, 24)
 	_place(_vehicle_action, 135, y, 92, 26)
 	if _vehicle_info.visible:
@@ -1872,7 +2379,7 @@ func _layout_studs() -> void:
 func _tool_category(id: String) -> String:
 	if id in ["vehicle_empty_small_cutter","vehicle_empty_large_cutter","vehicle_empty_chrome","vehicle_empty_carrier","vehicle_empty_rider","vehicle", "vehicle_grinder", "vehicle_truck", "vehicle_rider", "vehicle_cargo_carrier", "vehicle_scout", "vehicle_empty_scout", "vehicle_empty_truck", "vehicle_empty_digger", "vehicle_empty_tunnel", "vehicle_empty_dozer", "vehicle_empty_grinder", "vehicle_tunnel_scout", "vehicle_loader_dozer", "vehicle_chrome_crusher", "vehicle_small_laser_cutter", "vehicle_large_laser_cutter"]:
 		return "vehicles"
-	if id in ["road", "power_station", "teleport_pad", "support_station", "energy_fence", "docks", "upgrade", "upgrade_station", "ore_refinery", "geological_center", "super_teleport", "mining_laser"]:
+	if id in ["tool_store","road", "power_station", "teleport_pad", "support_station", "energy_fence", "docks", "upgrade", "upgrade_station", "ore_refinery", "geological_center", "super_teleport", "mining_laser"]:
 		return "build"
 	return "mine"
 
@@ -1912,16 +2419,34 @@ func set_ui_scale(mode: String) -> void:
 		_layout()
 
 
+func set_opened_campaign_missions(titles:Array)->void:
+	_report_menu.text="Новые вылазки: %d" % titles.size() if not titles.is_empty() else "К списку миссий"
+	_report_menu.tooltip_text="Открыты: "+", ".join(titles) if not titles.is_empty() else ""
+
+func set_profile_retry(caption:String)->void:
+	_profile_retry.text=caption
+	_profile_retry.visible=not caption.is_empty()
+	_menu.text="Меню (!)" if _profile_retry.visible else "Меню"
+	_menu.tooltip_text="Профиль не записан. Откройте меню для повторной попытки." if _profile_retry.visible else "Меню паузы (Esc): сохранить, настройки, начать заново или выйти."
+	_layout()
+
 func _layout_report(w: float, h: float) -> void:
 	var extra := 44 if _campaign_finale else 0
-	var panel_height := 214 + extra + (48 if _campaign_finale else 0)
+	var details:=174 if _ledger.visible else 0
+	var panel_height := 214 + details + extra + (48 if _campaign_finale else 0)
+	if _profile_retry.visible:panel_height+=44
+	_place(_profile_retry,18,panel_height-54,324,38)
 	_place(_victory, (w - 360) / 2.0, (h - panel_height) / 2.0, 360, panel_height)
 	_place(_finale_epilogue, 16, 114, 328, 43)
 	_place(_report_runtime, 16, 121 + extra, 160, 24)
 	_place(_report_survey, 184, 121 + extra, 160, 24)
-	_place(_report_replay, 18, 158 + extra, 155, 40)
-	_place(_report_menu, 187, 158 + extra, 155, 40)
-	_place(_report_scene, 18, 248, 324, 40)
+	_report_badge.add_theme_font_size_override("font_size",11 if _campaign_finale else 13)
+	_place(_report_badge,8,13,206,26)
+	_place(_ledger_button,220,9,125,32)
+	_place(_ledger,18,147+extra,324,170)
+	_place(_report_replay, 18, 158 + extra + details, 155, 40)
+	_place(_report_menu, 187, 158 + extra + details, 155, 40)
+	_place(_report_scene, 18, 248 + details, 324, 40)
 
 
 func _fit_mission_title() -> void:
@@ -2035,6 +2560,7 @@ func _layout() -> void:
 		_flight_buttons[index].add_theme_stylebox_override("normal", _box(Color("#173836"), Color("#598378"), 5))
 	_layout_warning()
 	_layout_rescue_notice()
+	_layout_terrain_card()
 	var index := 0
 	if main_recruit:
 		var recruit_w:=rail_w-18.
@@ -2176,6 +2702,8 @@ func _layout_priority_panel() -> void:
 	# selected. Respect its real bounds, including the expanded alarm desk.
 	if room and _inspection.visible:
 		room = not Rect2(Vector2(edge,first_y),Vector2(162,height)).intersects(Rect2(_inspection.position,_inspection.size).grow(4.))
+	if room and _group_food_active() and _miner_dock.visible:
+		room = not Rect2(Vector2(edge,first_y),Vector2(162,height)).intersects(Rect2(_miner_dock.position,_miner_dock.size).grow(4.))
 	# A short viewport has no room above the mission caption at left. Dock
 	# beside the existing command rail instead, clear of the footer/steering.
 	var fallback_x:=maxf(edge+52.,_rail.position.x-174.)
@@ -2185,6 +2713,7 @@ func _layout_priority_panel() -> void:
 		_place(_split_jobs_button,6 if _split_pickup_mode else 128,0 if _split_pickup_mode else 25,149 if _split_pickup_mode else 27,23)
 	_resource_controls.visible = _resource_priority_active
 	_priority.visible = not _victory.visible and (_priority_show_auto or _priority_has_order or _resource_priority_active or _barrier_priority_visible)
+	_layout_terrain_card()
 
 
 func set_field_goal_available(active:bool) -> void:
@@ -2231,7 +2760,7 @@ func set_crew_vitals_control(available: bool, enabled: bool) -> void:
 	_crew_vitals_button.set_pressed_no_signal(enabled)
 	_crew_vitals_button.text = "Экипаж ✓ · U" if enabled else "Экипаж · U"
 
-const THREAT_DISPATCH_LABELS:Dictionary={"monster":"Монстры","slug":"Слизни","drain":"Утечка","trained":"Обучение","upgraded":"Улучшено"}
+const THREAT_DISPATCH_LABELS:Dictionary={"crystal_loss":"Потери ЭК","monster":"Монстры","slug":"Слизни","drain":"Утечка","damage":"Повреждения","landslide":"Осыпь","trained":"Обучение","upgraded":"Улучшено"}
 const THREAT_DISPATCH_CREATURES:Dictionary={"rock":"Каменный монстр","ice":"Ледяной монстр","lava":"Лавовый монстр"}
 
 func set_rescue_notice(count: int, worker: int, opened: bool, found_count:=0, found_worker:=-1, kind:="evacuation", by_water:=false, threats:Dictionary={}) -> void:
@@ -2241,7 +2770,8 @@ func set_rescue_notice(count: int, worker: int, opened: bool, found_count:=0, fo
 		total+=int(threat.count)
 		categories+=1
 	var multiple:=categories>1
-	var threatened:=threats.has("monster") or threats.has("slug") or threats.has("drain")
+	_rescue_notice_focus.text="К месту ↗"
+	var threatened:=threats.has("monster") or threats.has("slug") or threats.has("drain") or threats.has("damage") or threats.has("landslide") or threats.has("crystal_loss")
 	_rescue_notice_badge.visible = total > 0
 	_rescue_notice_panel.visible = total > 0 and opened and _foot.visible
 	_rescue_notice_next.visible=multiple
@@ -2265,11 +2795,16 @@ func set_rescue_notice(count: int, worker: int, opened: bool, found_count:=0, fo
 			"monster":_rescue_notice_detail.text="%s вышел из укрытия."%THREAT_DISPATCH_CREATURES.get(event.creature,"Монстр")
 			"slug":_rescue_notice_detail.text="Слизень выбрался из лаза и угрожает базе."
 			"drain":_rescue_notice_detail.text="Слизень отнял энергию у здания."
-			"trained","upgraded":_rescue_notice_detail.text=event.detail
+			"damage","trained","upgraded","landslide","crystal_loss":_rescue_notice_detail.text=event.detail
 		_rescue_notice_detail.tooltip_text="Событий этого типа: %d"%event.count
 		if kind=="upgraded" and event.detail.contains("\n"):
 			_rescue_notice_detail.tooltip_text+="\n"+_wrap_status_tooltip(event.detail)+"\nДля заказа ещё нужны ресурсы, свободное место и, при необходимости, экипаж."
 		_rescue_notice_focus.tooltip_text="Перевести камеру к месту последнего события."
+		if event.get("place_count",0)>1:
+			var index_label:="%d/%d"%[event.place_number,event.place_count]
+			_rescue_notice_focus.text=("Место "+index_label) if event.place_count<10 else (index_label+" ↗")
+			_rescue_notice_focus.tooltip_text="Перейти к месту события. Повторное нажатие покажет другое место."
+			_rescue_notice_detail.tooltip_text+="\nМесто "+index_label+"; здесь показано последнее сообщение из этой точки."
 	# Only the opened radio can grow to read the real unlock list. Existing
 	# one/two-line messages keep their exact previous compact dimensions.
 	var detail_h:=39.
@@ -2293,6 +2828,7 @@ func _layout_rescue_notice() -> void:
 	_place(_rescue_notice_badge,_foot.size.x-16-badge_width,25,128,20)
 	# Keep the dispatch clear of the lower-left selection panel.
 	_place(_rescue_notice_panel,maxf(12.0,_rail.position.x-310.0),maxf(12.0,_foot.position.y-_notice_panel_height-4.),300,_notice_panel_height)
+	_layout_terrain_card()
 
 func set_landslide_impact_count(count: int) -> void:
 	if _landslide_impact_count == count:
@@ -2341,7 +2877,9 @@ func _layout_warning() -> void:
 
 func _mode_available(mode: String) -> bool:
 	match mode:
-		"vehicle_empty_scout", "vehicle_empty_digger", "vehicle_empty_tunnel", "vehicle_empty_dozer", "vehicle_empty_grinder","vehicle_empty_chrome","vehicle_empty_large_cutter","vehicle_empty_small_cutter":return _empty_scout_enabled
+		"tool_store":return _field_store_enabled
+		"vehicle_empty_digger":return _empty_scout_enabled and _empty_digger_enabled
+		"vehicle_empty_scout", "vehicle_empty_tunnel", "vehicle_empty_dozer", "vehicle_empty_grinder","vehicle_empty_chrome","vehicle_empty_large_cutter","vehicle_empty_small_cutter":return _empty_scout_enabled and not _light_fleet_only
 		"vehicle_empty_truck":return _empty_scout_enabled and _has_piles
 		"mining_laser":
 			return _allowed_modes.is_empty() or _allowed_modes.has(mode)
@@ -2390,11 +2928,20 @@ func _refresh_dependency_hover()->void:
 	var button:DependencyButton=_tools[_dependency_hover][0]
 	if button.disabled or not button.is_visible_in_tree():return
 	var rows:Array=_dependency_sim.tool_dependencies(_dependency_hover)
-	if rows==button.dependency_rows and button.tooltip_text.begins_with(button.base_tip):return
+	var notice:String=_dependency_sim.ice_reserve_order_warning(_dependency_hover) if _dependency_sim.has_method("ice_reserve_order_warning") else ""
+	if rows==button.dependency_rows and notice==button.reserve_notice and button.tooltip_text.begins_with(button.base_tip):return
 	for row in rows:
 		if _dependency_icons.has(row.kind):continue
 		_dependency_icons[row.kind]=_tools[row.kind][3].texture if _tools.has(row.kind) else _pictogram(row.kind)
-	button.set_dependencies(rows,_dependency_icons)
+	button.set_dependencies(rows,_dependency_icons,notice)
+
+func _bulk_cost_crystals(id:String)->int:
+	if _bulk_price<=0:return 0
+	if id=="super_teleport" and _bulk_super:return 2
+	return 3 if id=="upgrade_station" or (id=="ore_refinery" and _bulk_refinery) else 0
+
+func _bulk_hint(crystals:int)->String:
+	return "20 руды или 4 строительных блока, а также %d кристалла." % crystals
 
 func _refresh_tools() -> void:
 	for spec in TOOLS:
@@ -2404,7 +2951,11 @@ func _refresh_tools() -> void:
 		var cost: Label = entry[2]
 		cost.text = str(CLASSIC_COSTS.get(id, spec[2])) if _classic_power else spec[2]
 		var hint: String = CLASSIC_HINTS.get(id, spec[3]) if _classic_power else spec[3]
-		if id=="vehicle_grinder" and _classic_grinder_delivery:
+		var crystal_cost:=_bulk_cost_crystals(id)
+		if crystal_cost:
+			if _bulk_price==2:cost.text="4 блока + %d кр." % crystal_cost
+			hint=_bulk_hint(crystal_cost)+" "+hint
+		elif id=="vehicle_grinder" and _classic_grinder_delivery:
 			cost.text="3 кр."
 			hint=_grinder_delivery_hint()
 		elif _classic_grinder_delivery and id in ["vehicle_chrome_crusher","vehicle_large_laser_cutter"]:
@@ -2475,7 +3026,9 @@ func _update_selection(previous: String = "") -> void:
 			entry[3].modulate = Color("#ffffbf") if selected else Color.WHITE
 		if selected:
 			var hint: String = CLASSIC_HINTS.get(_mode, spec[3]) if _classic_power else spec[3]
-			if _mode=="vehicle_grinder" and _classic_grinder_delivery:hint=_grinder_delivery_hint()
+			var crystal_cost:=_bulk_cost_crystals(_mode)
+			if crystal_cost:hint=_bulk_hint(crystal_cost)+" "+hint
+			elif _mode=="vehicle_grinder" and _classic_grinder_delivery:hint=_grinder_delivery_hint()
 			elif _classic_grinder_delivery and _mode in ["vehicle_chrome_crusher","vehicle_large_laser_cutter"]:hint=_heavy_delivery_hint()
 			_tool_hint_text = _dig_click_hint() if _mode=="dig" else "%s  ·  %s  ·  %s" % [spec[1], entry[2].text, hint]
 			_refresh_hint()
@@ -2538,6 +3091,13 @@ func _revealed_lava_monsters(sim, monsters: Variant) -> int:
 	return count
 
 
+# Small luminance changes on the existing O₂ text, never a full on/off flash.
+# Simulation ticks freeze on pause and survive a cold Continue.
+func _tint_critical_oxygen(phase:int)->void:
+	if _critical_oxygen_phase==phase:return
+	_critical_oxygen_phase=phase
+	_oxygen.add_theme_color_override("font_color",ALERT.lerp(WHITE,0.035*float(mini(phase,6-phase))))
+
 func render(sim) -> void:
 	if not is_node_ready():
 		return
@@ -2564,6 +3124,12 @@ func render(sim) -> void:
 	var air_cap := ceili(capacity) if recovery else 0
 	var failed: bool = sim.get("failed") == true
 	var low_air: bool = air > 0 and air <= 30 and signed_air_rate < 0.0 and not sim.finished and not failed
+	var critical_percent:=-1
+	var critical_phase:=0
+	if recovery and float(raw_air)>0.0 and float(raw_air)<=capacity*.1+0.000001 and not sim.finished and not failed:
+		critical_percent=clampi(ceili(float(raw_air)*100.0/capacity-0.000001),1,10)
+		critical_phase=floori(float(maxi(0,int(sim.get("elapsed_ticks"))))/10.0)%6
+
 	var rescued := int(sim.get("rescued")) if sim.get("rescued") != null else 0
 	var classic_power: bool = sim.get("classic_power") == true
 	var classic_grinder:bool=sim is Object and sim.has_method("classic_grinder_delivery") and sim.classic_grinder_delivery()
@@ -2586,8 +3152,21 @@ func render(sim) -> void:
 	var hq: Variant = sim.get("hq_cell")
 	var hq_revealed: bool = hq is Vector2i and sim.cells.has(hq) and _cell_revealed(sim, hq)
 	var recovered_hq: bool = hq_revealed and sim.get("recovered_hq") == true
+	var hq_journey: bool = hq is Vector2i and sim.cells.has(hq) and sim.goal==0
 	var raw_monster_goal: Variant = sim.get("monster_goal")
 	var monster_goal := int(raw_monster_goal) if raw_monster_goal != null else 0
+	# Discover-only targets finish at the found person's shelter, before
+	# anyone needs to walk to HQ. Use objective facts from this save, not
+	# the mission title, and do not conflate an actual ferry landing or
+	# another required task with the discovery itself.
+	var dry_discovery_only: bool = (
+		rescue_goal > 0 and sim.goal==0 and water_rescue_goal==0 and water_rescued==0
+		and not hq_journey and not sim.cells.has(sim.get("recover_cell")) and not sim.cells.has(sim.get("move_goal_cell"))
+		and sim.get("require_building") in [null,""] and sim.get("require_vehicle")!=true
+		and sim.get("require_road")!=true and sim.get("require_blast")!=true and sim.get("require_landslide_clear")!=true
+		and sim.get("truck_delivery_goal") in [null,0] and monster_goal==0
+		and (sim.get("required_tools")==null or sim.get("required_tools").is_empty())
+	)
 	var raw_repelled: Variant = sim.get("monsters_repelled")
 	var repelled := int(raw_repelled) if raw_repelled != null else 0
 	var monsters: Variant = sim.get("monsters")
@@ -2595,7 +3174,11 @@ func render(sim) -> void:
 	var dens: Variant = sim.get("monster_dens")
 	var stock_ambushes: Variant = sim.get("stock_lava_ambushes")
 	var monster_mission: bool = monster_goal > 0 or (monsters is Array and not monsters.is_empty()) or ((dens is Array or dens is Dictionary) and not dens.is_empty()) or (stock_ambushes is Array and not stock_ambushes.is_empty())
-	var fence_enabled: bool = monster_mission and (not (allowed_modes is Array) or allowed_modes.is_empty() or allowed_modes.has("energy_fence"))
+	# A briefed but unopened chamber must allow preparation, without
+	# creating actors, contacts or a discovery marker through the fog.
+	var policy:Variant=sim.get("resource_priority")
+	var can_prepare_fence:bool=policy is Dictionary and policy.has("basics_rock_chamber")
+	var fence_enabled: bool = (monster_mission or can_prepare_fence) and (not (allowed_modes is Array) or allowed_modes.is_empty() or allowed_modes.has("energy_fence"))
 	var stock_slugs: Variant = sim.get("stock_slug")
 	var population_slugs: Variant = sim.get("population_slug")
 	var slug_possible: bool = (stock_slugs is Dictionary and not stock_slugs.is_empty()) or (population_slugs is Dictionary and not population_slugs.is_empty()) or (monsters is Array and monsters.any(func(m): return m.kind == "slug"))
@@ -2605,10 +3188,19 @@ func render(sim) -> void:
 	var mixed:bool=sim.resource_priority.get("legacy_mixed_orders",false) if sim.get("resource_priority") is Dictionary else false
 	var crystal_enabled:bool=sim.resource_priority.get("crystal_enabled",true) if sim.get("resource_priority") is Dictionary else true
 	var ore_enabled:bool=sim.resource_priority.get("ore_enabled",true) if sim.get("resource_priority") is Dictionary else true
-	var state := [mixed,disabled_jobs,crystal_enabled,ore_enabled, sim.crystals, delivered, stock_goal, sim.goal, sim.ore, busy, crew_total, shield_mode, sim.queued.size(), sim.finished, sim.message, air, stable_air, recovery, low_air, rate_tenths, air_cap, failed, rescued, rescue_goal, classic_power, dynamite_allowed, has_piles, auto_collect, order, has_water, water_rescued, water_rescue_goal, erosion_count, monster_mission, fence_enabled, slug_possible, monster_goal, repelled, allowed_modes, lava_monsters, drain_count, hq_revealed, recovered_hq, collapse_count, rubble_count, classic_grinder]
+	var bulk_refinery:bool=sim.get("resource_priority") is Dictionary and sim.resource_priority.get("field_stud_refinery",false)
+	var bulk_super:bool=sim.get("resource_priority") is Dictionary and sim.resource_priority.get("field_stud_super",false)
+	var workshop_price:=0
+	if sim.get("resource_priority") is Dictionary and sim.resource_priority.get("field_stud_workshop",false):workshop_price=2 if sim.ore<20 else 1
+	var field_store:bool=sim is Object and sim.has_method("field_stores_enabled") and sim.field_stores_enabled()
+	var light_only:bool=sim.light_fleet_only()
+	var empty_digger:bool=sim.offers_empty_land_vehicle("small_digger")
+	var state := [empty_digger,light_only,field_store,bulk_super,bulk_refinery,workshop_price,mixed,disabled_jobs,crystal_enabled,ore_enabled, sim.crystals, delivered, stock_goal, sim.goal, sim.ore, busy, crew_total, shield_mode, sim.queued.size(), sim.finished, sim.message, air, stable_air, recovery, low_air, critical_percent, rate_tenths, air_cap, failed, rescued, rescue_goal, dry_discovery_only, classic_power, dynamite_allowed, has_piles, auto_collect, order, has_water, water_rescued, water_rescue_goal, erosion_count, monster_mission, fence_enabled, slug_possible, monster_goal, repelled, allowed_modes, lava_monsters, drain_count, hq_revealed, recovered_hq, collapse_count, rubble_count, classic_grinder]
 	if state == _last_state:
+		if critical_percent>=0:_tint_critical_oxygen(critical_phase)
 		return
 	_last_state = state
+	_critical_oxygen_phase=-1
 	if _dig_desk_mask != (disabled_jobs & 9):
 		_dig_desk_mask = disabled_jobs & 9
 		_refresh_drill_helper_tooltip()
@@ -2632,8 +3224,14 @@ func render(sim) -> void:
 	_erosion_warning.add_theme_color_override("font_color", Color("#ddbcff") if drain_count > 0 else Color("#ff9a59") if lava_monsters else AMBER)
 	_layout_warning()
 	var empty_allowed:bool=sim.get("vehicle_parking")==true and not classic_power
-	var tools_changed := _empty_scout_enabled!=empty_allowed or _classic_grinder_delivery!=classic_grinder or _classic_power != classic_power or _dynamite_allowed != dynamite_allowed or _has_piles != has_piles or _has_water != has_water or _fence_enabled != fence_enabled or _slug_repellent_allowed != slug_possible or _allowed_modes != allowed_modes
+	var tools_changed := _empty_digger_enabled!=empty_digger or _light_fleet_only!=light_only or _field_store_enabled!=field_store or _bulk_super!=bulk_super or _bulk_refinery!=bulk_refinery or _bulk_price!=workshop_price or _empty_scout_enabled!=empty_allowed or _classic_grinder_delivery!=classic_grinder or _classic_power != classic_power or _dynamite_allowed != dynamite_allowed or _has_piles != has_piles or _has_water != has_water or _fence_enabled != fence_enabled or _slug_repellent_allowed != slug_possible or _allowed_modes != allowed_modes
 	if tools_changed:
+		_empty_digger_enabled=empty_digger
+		_light_fleet_only=light_only
+		_field_store_enabled=field_store
+		_bulk_super=bulk_super
+		_bulk_refinery=bulk_refinery
+		_bulk_price=workshop_price
 		_empty_scout_enabled=empty_allowed
 		_classic_power = classic_power
 		_classic_grinder_delivery=classic_grinder
@@ -2670,6 +3268,12 @@ func render(sim) -> void:
 			# rockfall/erosion status strip or emit any repeated cue.
 			_oxygen.text = "Мало воздуха %s" % reserve
 			_oxygen.add_theme_color_override("font_color", ALERT if air <= 15 else AMBER)
+		if critical_percent>=0:
+			var direction:="↑" if signed_air_rate>0 else "↓" if signed_air_rate<0 else "="
+			_oxygen.add_theme_font_size_override("font_size",11)
+			_oxygen.text = "O₂! %d%% · %s %s" % [critical_percent,reserve,direction]
+			_oxygen.tooltip_text = "Критический запас воздуха: %d%%. " % critical_percent + _oxygen.tooltip_text
+			_tint_critical_oxygen(critical_phase)
 	_resources.text = "%d" % sim.crystals
 	_ore_readout.text = "%d" % sim.ore
 	_delivery_readout.text = (("Запас" if stock_goal else "Доставлено") + " %d/%d") % [crystal_progress, sim.goal] if sim.goal > 0 else ""
@@ -2677,11 +3281,11 @@ func render(sim) -> void:
 	if water_rescue_goal > 0:
 		_operations.text += "  ·  Катером %d/%d" % [water_rescued, water_rescue_goal]
 	elif _has_rescue_goal:
-		_operations.text += "  ·  Спасено %d/%d" % [rescued, rescue_goal]
+		_operations.text += ("  ·  Найдено %d/%d" if dry_discovery_only else "  ·  Спасено %d/%d") % [rescued, rescue_goal]
 	if monster_mission:
 		_operations.text += ("  ·  Отогнано %d/%d" % [repelled, monster_goal]) if monster_goal > 0 else ("  ·  Отогнано %d" % repelled)
 	if hq_revealed:
-		_operations.text += "  ·  Штаб восстановлен" if recovered_hq else "  ·  Штаб обнаружен"
+		_operations.text += ("  ·  Разведчик у штаба" if hq_journey else "  ·  Штаб восстановлен") if recovered_hq else "  ·  Штаб обнаружен"
 	_progress.visible = sim.goal > 0
 	_progress.max_value = maxi(1, sim.goal)
 	_progress.value = crystal_progress
@@ -2694,6 +3298,7 @@ func render(sim) -> void:
 		_status.tooltip_text = _wrap_status_tooltip(status_message)
 	var ended: bool = sim.finished or failed
 	_victory.visible = ended and not _win_report_deferred and not is_instance_valid(_homecoming)
+	if ended:set_terrain_card({})
 	_refresh_defense()
 	_refresh_inspection()
 	_refresh_miner()
@@ -2743,12 +3348,51 @@ func render(sim) -> void:
 				_result.text = "Сначала генератор, затем станция воздуха."
 			else:
 				_result.text = "Станция жизнеобеспечения запитана."
+		elif not _recovery_name.is_empty() and sim.goal==0 and failed and air==0:
+			_report_heading.text = "Воздух закончился"
+			_result.text = "До %s не добрались." % _recovery_name
+		elif not _recovery_name.is_empty() and sim.goal==0 and not failed and sim.get("recovered_vehicle")==true:
+			# Some historical recovery missions ended on reaching the site,
+			# not on the trip home. Describe what this save actually did.
+			if sim.get("recover_to_base")==true:
+				_report_heading.text = "Машина на базе"
+				var trained_return:bool=sim.workers.any(func(w):return w.get("recovery_rig",false) and w.get("driver",false) and w.cell==sim.base)
+				_result.text = ("Водитель вернул %s на базу." if trained_return else "%s вернулся на базу.") % _recovery_name
+			else:
+				_report_heading.text = "Команда у транспорта"
+				_result.text = "Шахтёры дошли до %s." % _recovery_name
+		elif hq_journey and not failed and recovered_hq:
+			_report_heading.text = "Разведчик у штаба"
+			# One scout physically reached the objective. A separate ferry
+			# crew can still be on the water; do not credit it with arriving.
+			var arrival: String = "Цель достигнута."
+			var present: Array = sim.workers.filter(func(w):return w.cell==hq and w.state not in ["evacuated","carrier_stowed"])
+			if present.size()==1:
+				match present[0].vehicle:
+					"":arrival="Добрался пешком."
+					"small_digger":arrival="Прибыл на Small Digger."
+					"small_truck":arrival="Прибыл на самосвале."
+			_result.text = arrival + (" Воздух: %02d:%02d."%[floori(air/60.),air%60] if air>=0 else "")
+		elif hq_journey and failed and not recovered_hq and air==0:
+			_report_heading.text = "Воздух закончился"
+			_result.text = "Разведчик не добрался до штаба."
+		elif failed and air==0 and rescue_goal>0 and sim.goal==0:
+			_report_heading.text = "Воздух закончился"
+			_result.text = "Найдено шахтёров: %d из %d." % [rescued,rescue_goal]
 		elif failed:
 			_result.text = "В строю не осталось шахтёров." if shield_mode and crew_total == 0 else "Запас воздуха исчерпан." if air == 0 else str(sim.message)
+		elif dry_discovery_only:
+			_report_heading.text = "Шахтёр найден" if rescue_goal==1 else "Группа найдена"
+			_result.text = "Найдено шахтёров: %d из %d." % [rescued,rescue_goal]
 		elif _has_rescue_goal:
 			_result.text = "Спасено: %d/%d" % [rescued, rescue_goal]
 			if sim.goal>0:
 				_result.text += "   /   Доставлено: %d кр." % delivered
+		elif stock_goal and water_rescue_goal==0 and water_rescued>0:
+			# An optional boat rescue counts only after physical disembarkation;
+			# a revealed island, purchased hull or passenger in transit is not a rescue.
+			_report_heading.text = "Катер доставил шахтёра" if water_rescued==1 else "Катером спасено: %d" % water_rescued
+			_result.text = "На складе: %d/%d кр.    /    Доставлено: %d кр." % [sim.crystals,sim.goal,delivered]
 		elif stock_goal:
 			_result.text = "На складе: %d кр.    /    Доставлено: %d кр." % [sim.crystals,delivered]
 		else:
@@ -2770,6 +3414,41 @@ func _format_report_metrics(sim) -> void:
 				surveyed += 1
 	_report_survey.text = "Разведано: %d" % surveyed if surveyed > 0 else "Экипаж: %d" % sim.workers.size()
 	_report_survey.tooltip_text = "Число открытых клеток проходов и водоёмов." if surveyed > 0 else "Число шахтёров к концу вылазки."
+
+	var lines:=PackedStringArray(["Склад: ЭК %d · Руда %d"%[sim.crystals,sim.ore]])
+	if sim.get("delivered_crystals") is int:lines.append("Доставлено добычи: %d ЭК"%sim.delivered_crystals)
+	var crew:int=sim.active_worker_count() if sim.has_method("active_worker_count") else sim.workers.size()
+	var standing:=0
+	if sim.get("structures") is Dictionary:
+		for cell in sim.structures:
+			if sim.get("fog_enabled")==true and not sim.revealed.has(cell):continue
+			if sim.structures[cell].kind in preload("res://game/mine_sim.gd").BUILDINGS:standing+=1
+	lines.append("В строю: %d · Сооружений: %d"%[crew,standing])
+	var oxygen:Variant=sim.get("oxygen_remaining");var capacity:Variant=sim.get("oxygen_capacity")
+	if oxygen!=null and oxygen>=0:
+		if capacity!=null and capacity>0:lines.append("Остаток воздуха: %d%%"%clampi(roundi(100.*oxygen/capacity),1 if oxygen>0 else 0,100))
+		else:lines.append("Остаток воздуха: %d с"%ceili(oxygen))
+	var walls:int=sim.expedition_walls_opened() if sim.has_method("expedition_walls_opened") else -1
+	lines.append("Стен вскрыто работами: %d"%walls if walls>=0 else "Вскрытие стен: не записано")
+	_ledger.tooltip_text="Стены, полностью вскрытые бурением, зарядом или горным лазером. Обвалы, расчистка и промежуточная добыча в жиле не считаются." if walls>=0 else "В старом сохранении не велась история вскрытия стен. Точное число неизвестно."
+	var areas:int=sim.expedition_areas_discovered() if sim.has_method("expedition_areas_discovered") else -1
+	if areas>=0:
+		lines.append("Новых сухих областей: %d"%areas)
+	elif areas==-2:
+		lines.append("Сухие области: без тумана")
+	else:
+		lines.append("Сухие области: не записано")
+	_ledger.tooltip_text+="\n\nНовые сухие области — авторский показатель Deep Shift, не оценка оригинальной игры.\nУчитываются впервые обследованные участки исходной сухой географии,\nсвязанные по четырём направлениям. Стартовые области, новые проходы\nи георадар сами по себе не засчитываются."
+	if areas==-1:_ledger.tooltip_text+=" История областей в сохранении не записана."
+	elif areas==-2:_ledger.tooltip_text+=" В миссии без тумана показатель не применяется."
+	var ore_delivered:int=sim.expedition_ore_delivered() if sim.has_method("expedition_ore_delivered") else -1
+	var built:int=sim.expedition_buildings_completed() if sim.has_method("expedition_buildings_completed") else -1
+	lines.append("Руды принято складом: %d"%ore_delivered if ore_delivered>=0 else "Приёмка руды: не записана")
+	lines.append("Строек завершено: %d"%built if built>=0 else "Стройки: не записаны")
+	_ledger.tooltip_text+="\n\nПриёмка руды — только фактически принятая складом добыча,\nбез строительных возвратов и отмен. Прямые поставки стройкам\nи переработка не засчитываются. Текущий запас указан отдельно."
+	_ledger.tooltip_text+="\nСтройки — завершённые сооружения, включая возведённые повторно.\nНе учитываются исходные здания, дороги, улучшения и ремонт."
+	if ore_delivered<0 or built<0:_ledger.tooltip_text+=" История экономики в сохранении не записана."
+	_ledger.text="\n".join(lines)
 
 
 func _panel(parent: Control, border := EDGE) -> Panel:
@@ -2794,8 +3473,12 @@ func _label(parent: Control, caption: String, font_size: int, tint: Color) -> La
 	return label
 
 
-func _button(parent: Control, caption: String, action: Callable, dependency:=false) -> Button:
-	var button:Button = DependencyButton.new() if dependency else Button.new()
+func _ship_button(parent:Control,caption:String,action:Callable)->Button:
+	var b:=ReinforcementButton.new();b.lookup=reinforcement_forecast;b.wrap_text=_wrap_status_tooltip
+	return _button(parent,caption,action,false,b)
+
+func _button(parent: Control, caption: String, action: Callable, dependency:=false, instance:Button=null) -> Button:
+	var button:Button = instance if instance!=null else (DependencyButton.new() if dependency else Button.new())
 	button.text = caption
 	button.add_theme_font_size_override("font_size", 14)
 	button.add_theme_color_override("font_color", WHITE)
@@ -2841,6 +3524,16 @@ func _draw_socket(button: Button, id: String) -> void:
 		button.draw_circle(pin,1.15,Color("#d2b199"))
 	if selected:
 		button.draw_rect(Rect2(w-10,h-10,4,4), Color("#d7ee6d"))
+
+
+func _draw_home_cycle_glyph() -> void:
+	# Vector icon rather than a platform-dependent font glyph. Its tooltip
+	# and accessibility name carry the full camera-only command.
+	var c:=_home_cycle_button.size*0.5
+	var color:=Color("#d0ff9a")
+	_home_cycle_button.draw_polyline(PackedVector2Array([c+Vector2(-9,-1), c+Vector2(0,-8), c+Vector2(9,-1)]),color,2.0,true)
+	_home_cycle_button.draw_polyline(PackedVector2Array([c+Vector2(-6,-1),c+Vector2(-6,7),c+Vector2(6,7),c+Vector2(6,-1)]),color,1.8,true)
+	_home_cycle_button.draw_polyline(PackedVector2Array([c+Vector2(-2,7),c+Vector2(-2,2),c+Vector2(2,2),c+Vector2(2,7)]),color,1.4,true)
 
 
 func _draw_steering() -> void:
@@ -2927,7 +3620,7 @@ func _draw_chassis(panel: Panel, border: Color) -> void:
 # task-only symbols are code-native, cached once with the view.
 func crew_action_icons()->Dictionary:
 	var icons:Dictionary={}
-	for id in ["dig","reinforce","collect","tool_store","power_station","support_station","vehicle","teleport_pad","upgrade","upgrade_station","ore_refinery","sonic_repellent","dynamite","road","crew_crystal","crew_ore","crew_stud","crew_shovel","crew_spanner","crew_idle","crew_walk","crew_alert","crew_freezer","crew_pusher"]:
+	for id in ["dig","reinforce","collect","tool_store","power_station","support_station","vehicle","teleport_pad","upgrade","upgrade_station","ore_refinery","sonic_repellent","dynamite","road","crew_crystal","crew_ore","crew_stud","crew_shovel","crew_spanner","crew_idle","crew_walk","crew_alert","crew_freezer","crew_pusher","crew_light_guard"]:
 		icons[id]=_tools[id][3].texture if _tools.has(id) else _pictogram(id)
 	return icons
 
@@ -2954,6 +3647,7 @@ func _pictogram(id: String) -> Texture2D:
 		"crew_alert":"M12 2L23 21H1ZM12 8V14M12 18V19",
 		"crew_freezer":"M12 2V22M3 7L21 17M3 17L21 7M8 4L12 8L16 4M8 20L12 16L16 20M4 3L6 9L1 11M20 21L18 15L23 13",
 		"crew_pusher":"M2 9H8V15H2ZM8 12H12M13 5L18 12L13 19M18 5L23 12L18 19",
+		"crew_light_guard":"M12 2L14 9L22 12L14 15L12 22L10 15L2 12L10 9Z",
 		"dig": "M4 20L14 10M13 5L19 5L23 10L20 13L16 10L13 13L10 10Z",
 		"reinforce": "M4 21L15 10M13 7L17 3L22 8L18 12ZM2 9H8V15H2M2 5H8M5 5V9",
 		"road": "M4 22L9 4M20 22L15 4M12 5V8M12 11V14M12 17V21",
@@ -2994,6 +3688,7 @@ func _pictogram(id: String) -> Texture2D:
 		palette = ["#ffb37c","#b7332b"]
 	if id in ["crew_stud","crew_idle","crew_walk","crew_spanner"]:palette=["#d4dfef","#668eaa"]
 	if id=="crew_freezer":palette=["#d8fbff","#69aacb"]
+	if id=="crew_light_guard":palette=["#fff2ff","#c48bff"]
 	var svg := '<svg width="64" height="64" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="c" x2="0" y2="1"><stop stop-color="%s"/><stop offset="1" stop-color="%s"/></linearGradient></defs><ellipse cx="12" cy="21" rx="10" ry="2" fill="#171414" opacity=".58"/><path d="%s" transform="translate(0 1)" fill="#211915" stroke="#181411" stroke-width="2.4" stroke-linejoin="round"/><path d="%s" fill="url(#c)" fill-opacity=".92" stroke="%s" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/><path d="%s" fill="none" stroke="#fff4c4" stroke-opacity=".36" stroke-width=".5" stroke-linejoin="round"/></svg>' % [palette[0], palette[1], paths.get(id, ""), paths.get(id, ""), palette[0], paths.get(id, "")]
 	var image := Image.new()
 	image.load_svg_from_string(svg)

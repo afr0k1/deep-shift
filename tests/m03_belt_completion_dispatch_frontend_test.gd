@@ -12,10 +12,10 @@ func go():
 		input_click(g.hud._rescue_notice_badge.get_global_rect().get_center());await process_frame
 		assert(g.hud._rescue_notice_detail.text.contains("Шахтёр 1") and g.hud._rescue_notice_detail.text.contains("пояс"))
 		input_click(g.hud._rescue_notice_close.get_global_rect().get_center());await process_frame
-		assert(not g.hud._rescue_notice_badge.visible)
+		assert(not g._threat_notices.has("upgraded") and g._threat_notices.landslide.count==1)
 		assert(select_worker(0));var b:Button=g.hud._belt_action
 		assert(not b.disabled);input_click(b.get_global_rect().get_center());await process_frame
-		assert(not g.hud._rescue_notice_badge.visible)
+		assert(not g._threat_notices.has("upgraded") and g._threat_notices.landslide.count==1)
 		clock_until("second physically earned belt",func():return g.sim.workers[0].belt_level==2,30.)
 		assert(events.size()==2 and g._threat_notices.upgraded.count==1)
 		print("COMPLETION_BELT_COLD_OK ",events," each actual upgrade reported once, dismiss independent")

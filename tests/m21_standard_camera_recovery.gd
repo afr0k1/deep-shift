@@ -4,9 +4,17 @@ func go():
  captures=not OS.get_cmdline_user_args().is_empty() and OS.get_cmdline_user_args()[-1].is_absolute_path() and DisplayServer.get_name()!="headless"
  root.size=Vector2i(800,480) if "--compact" in OS.get_cmdline_user_args() else Vector2i(1280,720)
  g=Game.instantiate();root.add_child(g);await process_frame
- assert(Campaign.entry("m21",g.completed).unlocked);await launch_row(20);g.set_process(false);g._process(0.)
+ var departed:bool="--after-voluntary" in OS.get_cmdline_user_args()
+ if departed:
+  input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame
+ else:
+  assert(Campaign.entry("m21",g.completed).unlocked);await launch_row(20)
+ g.set_process(false);g._process(0.)
  assert(g.current_id=="m21" and g.hud._oxygen.text.contains("↓"))
- assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
+ if departed:
+  assert(g.sim.active_worker_count()==6 and g.sim.workers[0].state=="evacuated" and g._worker_names.get(0)=="Север")
+  assert(is_equal_approx(g.sim.oxygen_rate(),-6./7.))
+ else:assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
  assert("Расчистите" in g.hud._objective.text)
  var ore:int=g.sim.ore
  cell(GAP,KEY_2);assert(not g.sim.roads.has(GAP) and g.sim.ore==ore)
@@ -33,6 +41,7 @@ func go():
  assert("Проложите" in g.hud._objective.text)
  cell(GAP,KEY_2)
  assert(g.sim.roads.get(GAP,false) and g.sim.oxygen_rate()>0)
+ if departed:assert(is_equal_approx(g.sim.oxygen_rate(),4./7.))
  g._process(0.)
  assert(not g.hud._goal_focus.visible)
  assert("↑" in g.hud._oxygen.text and "6/40" in g.hud._objective.text)
@@ -63,6 +72,9 @@ func go():
  state=[g.sim.oxygen_remaining,g.sim.elapsed_ticks,g.sim.crystals,g.sim.ore]
  for i in 450:g._process(1./30.)
  assert(state==[g.sim.oxygen_remaining,g.sim.elapsed_ticks,g.sim.crystals,g.sim.ore])
+ if departed:
+  assert(g.sim.active_worker_count()==6 and g.sim.crystals>=40 and g.crew_service.name_of("m21:0")=="Север")
+  print("M21_VOLUNTARY_40_OK six active, refilled air, genuine 40 in stock and safe name settled")
  print("M21_SCREEN_OK ",OS.get_cmdline_user_args()," seconds=",frame/30.," final=",state)
  await shot("03-stock")
  g._show_menu();g.queue_free();await process_frame;await process_frame

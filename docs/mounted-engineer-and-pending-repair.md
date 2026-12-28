@@ -1,0 +1,9 @@
+# A specialist at the wheel cannot answer a foot repair order
+
+On M24 a naturally damaged generator had 30% integrity. The only trained engineer, previously certified at the powered upgrade station, mined funds with the team, then boarded a paid Small Digger and moved it to (4,10). Repair requires a specialist on foot and a physical wrench. Previously the graduate at the wheel suppressed all new training: after re-enabling the workshop, 480 simulation ticks passed without a trainee, tool pickup or repair.
+
+A pending repair can now trigger the existing workshop course when all qualified engineers are aboard vehicles. No one dismounts automatically, no extra crew or tool is created, and an existing trainee or qualified foot engineer suppresses duplicate training. Normal reachability, school power, duty and belt rules still apply. No save schema, cost, mission timer or retail AI timing was changed.
+
+At ordinary 1× the school remained inactive while manually switched off. Cold Continue, power on, one other miner begins the course after 0.03 s and earns the qualification and starts a physical spanner errand by 3.37 s. Another F5 and cold Continue: the wrench was collected once at the Tool Store after 1.30 s, in-place repair was underway at 1.87 s and the generator was back at full integrity and powered at 3.17 s. Nine miners remained; the original specialist was still driving the same Digger at (4,10).
+
+Alternative: park the Digger before assigning the repair and the original graduate alone fetches the spanner and restores the generator in 3.60 s. A qualified miner with a full belt still waits for the player's belt upgrade; the existing parallel engineers still fix two separate naturally damaged buildings. These are native headless gameplay checks, not a graphics acceptance or a claim about retail algorithms.

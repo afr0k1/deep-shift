@@ -29,6 +29,15 @@ const V1_FIXTURE := (
 )
 
 func _initialize() -> void:
+	# A failed assertion aborts only its own GDScript function. Propagate
+	# that failure explicitly; never print PASS just because a helper returned.
+	if not _run():
+		quit(1)
+		return
+	print("PASS: safe mission save round-trip, hidden/revealed physical cargo, authentic v1/v2/v3 migration and live collapses and active reinforcement, deterministic resume, ferry passenger, HQ/slug state, bat flight, overwrite and corruption rejection")
+	quit()
+
+func _run() -> bool:
 	var source = Sim.new()
 	source.load_mission({"rows": ["B..C..M", ".W.OEL.", "......."], "goal": 1,
 		"ore": 2, "crystals": 1, "staged_build": true, "collect_piles": true,
@@ -74,25 +83,40 @@ func _initialize() -> void:
 	source.revealed[Vector2i(1, 0)] = true
 	source.fog_enabled = true
 	source.advance(0.8)
+	assert(source.workers[0].state == "idle" and source.workers[0].cargo_units.is_empty())
+	assert(source.piles[Vector2i(3,0)].crystal == 1 and source.delivered_crystals == 0)
+	assert(Save.write_slot("m01", source, path) == OK)
+	assert(Save.restore(dest, Save.read_slot(path)))
+	dest.advance(5.0)
+	assert(dest.fog_enabled and dest.workers[0].state == "idle" and dest.piles[Vector2i(3,0)].crystal == 1 and dest.delivered_crystals == 0)
+	# Initialize a fresh known corridor (normal automatic dispatch).
+	source.load_mission({"rows": ["BW.*C"], "goal": 1, "collect_piles": true})
+	for x in [0,1,2,3]: source.revealed[Vector2i(x,0)] = true
+	source.fog_enabled = true
+	source.advance(0.8)
 	assert(source.workers[0].state == "hauling" and source.workers[0].cargo_units == ["crystal"])
 	assert(Save.write_slot("m01", source, path) == OK)
 	assert(Save.restore(dest, Save.read_slot(path)))
 	assert(dest.fog_enabled and dest.revealed.has(Vector2i(1, 0)) and dest.delivered_crystals == 0)
 	dest.advance(5.0)
 	assert(dest.finished and dest.delivered_crystals == 1)
+	assert(Save.write_slot("m01", dest, path) == OK)
+	assert(Save.restore(source, Save.read_slot(path)))
+	source.advance(5.0)
+	assert(source.finished and source.delivered_crystals == 1)
 	assert(Save.delete_slot(path) == OK)
-	_legacy_slot(path)
-	_v2_slot(path)
-	_v3_slot(path)
-	_collapse_slot(path)
-	_reinforcement_slot(path)
-	_ferry_slot(path)
-	_slug_slot(path)
-	_bat_slot(path)
-	print("PASS: safe mission save round-trip, authentic v1/v2/v3 migration and live collapses and active reinforcement, deterministic resume, ferry passenger, HQ/slug state, bat flight, overwrite and corruption rejection")
-	quit()
+	assert(_legacy_slot(path))
+	assert(_v2_slot(path))
+	assert(_v3_slot(path))
+	assert(_collapse_slot(path))
+	assert(_reinforcement_slot(path))
+	assert(_ferry_slot(path))
+	assert(_slug_slot(path))
+	assert(_bat_slot(path))
+	assert(_legacy_fifo(path))
+	return true
 
-func _legacy_slot(path: String) -> void:
+func _legacy_slot(path: String) -> bool:
 	var bytes := Marshalls.base64_to_raw(V1_FIXTURE).decompress(V1_SIZE, FileAccess.COMPRESSION_DEFLATE)
 	assert(_sha256(bytes).hex_encode() == V1_SHA256)
 	var file := FileAccess.open(path, FileAccess.WRITE)
@@ -104,8 +128,7 @@ func _legacy_slot(path: String) -> void:
 	assert(migrated.get("version") == Save.VERSION and migrated.mission_id == "m-test")
 	assert(migrated.state.hq_cell == Vector2i(-1,-1) and not migrated.state.recovered_hq)
 	assert(migrated.state.slug_drains.is_empty() and migrated.state._slug_drain_seconds == 5.0)
-	for key in old.state:
-		assert(migrated.state[key] == old.state[key], "migration changed %s" % key)
+	assert(_assert_v123_preserved(old.state,migrated.state))
 	var src = Sim.new()
 	assert(Save.restore(src, old))
 	assert(old.version == 1 and not old.state.has("hq_cell"))
@@ -140,8 +163,10 @@ func _legacy_slot(path: String) -> void:
 	_write_raw(path, bad)
 	assert(Save.read_slot(path).is_empty())
 	assert(Save.delete_slot(path) == OK)
+	return true
 
-func _v2_slot(path: String) -> void:
+
+func _v2_slot(path: String) -> bool:
 	# Written by HEAD 8ea98c0 with the original v2 writer before the schema change.
 	var bytes := FileAccess.get_file_as_bytes("res://tests/fixtures/pre_reinforcement_v2.rrs")
 	assert(bytes.size() == 3912)
@@ -153,16 +178,17 @@ func _v2_slot(path: String) -> void:
 	var current := Save.read_slot(path)
 	assert(current.version == Save.VERSION and current.state.reinforced_walls.is_empty())
 	assert(current.state._landslide_source == Sim.NONE)
-	for key in old.state:
-		assert(current.state[key] == old.state[key])
+	assert(_assert_v123_preserved(old.state,current.state))
 	var dest = Sim.new()
 	assert(Save.restore(dest, old))
 	assert(dest.monsters[0].kind == "slug")
 	old.state.reinforced_walls = {}
 	assert(not Save.restore(dest, old))
 	assert(Save.delete_slot(path) == OK)
+	return true
 
-func _v3_slot(path: String) -> void:
+
+func _v3_slot(path: String) -> bool:
 	# Written by HEAD 75a9dd3 with the unchanged v3 writer.
 	var bytes := FileAccess.get_file_as_bytes("res://tests/fixtures/pre_collapse_v3.rrs")
 	assert(_sha256(bytes).hex_encode() == "0074493d70cb10a28ad0af1beb7ddb41dc6ca072e61d0a04cae4e0caf1342cc3")
@@ -173,8 +199,7 @@ func _v3_slot(path: String) -> void:
 	var current := Save.read_slot(path)
 	assert(old.version == 3 and current.version == Save.VERSION)
 	assert(current.state.workers[0].state == "reinforcing" and current.state.collapse_sources.is_empty())
-	for key in old.state:
-		assert(current.state[key] == old.state[key])
+	assert(_assert_v123_preserved(old.state,current.state))
 	var dest = Sim.new()
 	assert(Save.restore(dest, old))
 	dest.advance(1.0)
@@ -182,8 +207,10 @@ func _v3_slot(path: String) -> void:
 	old.state.rubble_depth = {}
 	assert(not Save.restore(dest, old))
 	assert(Save.delete_slot(path) == OK)
+	return true
 
-func _collapse_slot(path: String) -> void:
+
+func _collapse_slot(path: String) -> bool:
 	var source = Sim.new()
 	var wall := Vector2i(1,1)
 	var target := Vector2i(2,0)
@@ -206,8 +233,10 @@ func _collapse_slot(path: String) -> void:
 	bad.state.collapse_sources[wall].target = Vector2i(99,99)
 	assert(not Save.restore(restored, bad))
 	assert(Save.delete_slot(path) == OK)
+	return true
 
-func _reinforcement_slot(path: String) -> void:
+
+func _reinforcement_slot(path: String) -> bool:
 	var source = Sim.new()
 	var wall := Vector2i(2, 0)
 	source.load_mission({"rows": ["BW#C", "...."], "goal": 1,
@@ -224,8 +253,10 @@ func _reinforcement_slot(path: String) -> void:
 	assert(Save.restore(source, Save.read_slot(path)))
 	assert(source.reinforced_walls.get(wall) == true and source._landslide_source == wall)
 	assert(Save.delete_slot(path) == OK)
+	return true
 
-func _ferry_slot(path: String) -> void:
+
+func _ferry_slot(path: String) -> bool:
 	var source = Sim.new()
 	source.load_mission({"rows": ["BW.~~~#", "...~~~N", "...~~##"], "goal": 0, "ore": 14, "crystals": 5,
 		"staged_build": true, "rescue_goal": 1, "water_rescue_goal": 1})
@@ -251,8 +282,10 @@ func _ferry_slot(path: String) -> void:
 	assert(dest.finished and dest.water_rescued == 1)
 	assert(Save.capture("m-ferry", dest) == Save.capture("m-ferry", source))
 	assert(Save.delete_slot(path) == OK)
+	return true
 
-func _slug_slot(path: String) -> void:
+
+func _slug_slot(path: String) -> bool:
 	var source = Sim.new()
 	var hq := Vector2i(1, 1)
 	var station := Vector2i(0, 1)
@@ -289,8 +322,10 @@ func _slug_slot(path: String) -> void:
 	_write_raw(path, bad)
 	assert(Save.read_slot(path).is_empty())
 	assert(Save.delete_slot(path) == OK)
+	return true
 
-func _bat_slot(path: String) -> void:
+
+func _bat_slot(path: String) -> bool:
 	var source = Sim.new()
 	source.load_mission({"rows": ["BW...Y", "......"], "goal": 1, "monster_delay": 0.1})
 	var ticks := 0
@@ -326,6 +361,8 @@ func _bat_slot(path: String) -> void:
 	_write_raw(path, bad)
 	assert(Save.read_slot(path).is_empty())
 	assert(Save.delete_slot(path) == OK)
+	return true
+
 
 func _sha256(bytes: PackedByteArray) -> PackedByteArray:
 	var hashing := HashingContext.new()
@@ -341,3 +378,53 @@ func _write_raw(path: String, data: Dictionary) -> void:
 	file.store_buffer(_sha256(payload))
 	file.store_buffer(payload)
 	file.close()
+
+
+func _assert_v123_preserved(old:Dictionary,current:Dictionary)->bool:
+	var expected:Array=old.job_order.duplicate()
+	expected.insert(expected.find("dig")+1,"clear")
+	assert(current.job_order==expected)
+	assert(current.resource_priority=={"first":"map","crystal_enabled":true,"ore_enabled":true,"legacy_mixed_orders":true})
+	for key in old:
+		if key=="job_order":continue
+		assert(current[key]==old[key],"migration changed %s"%key)
+	return true
+
+# A synthetic desk with the pre-split order exercises the same normalizer
+# as the v1/v2/v3 bytes above, but now with two competing physical jobs.
+func _legacy_fifo(path:String)->bool:
+	for rubble_first in [true,false]:
+		var source=Sim.new()
+		var rubble:=Vector2i(2,0)
+		var wall:=Vector2i(1,1)
+		source.load_mission({"rows":["BW.","###"],"goal":99,
+			"initial_rubble":[{"cell":rubble,"depth":1}]})
+		var first:=rubble if rubble_first else wall
+		var second:=wall if rubble_first else rubble
+		source.action_at(first,"dig")
+		source.action_at(second,"dig")
+		assert(source.queued==[first,second])
+		var old:=Save.capture("m-test",source)
+		old.state.job_order=["build","dig","haul"]
+		_write_raw(path,old)
+		var migrated:=Save.read_slot(path)
+		assert(migrated.state.job_order==["build","dig","clear","haul"])
+		assert(migrated.state.resource_priority.legacy_mixed_orders)
+		var worker=Sim.new()
+		assert(Save.restore(worker,migrated))
+		worker.advance(Sim.STEP)
+		assert(worker.workers[0].target==first and worker.workers[0].state in ["digging","moving"])
+		assert(Save.write_slot("m-test",worker,path)==OK)
+		assert(Save.restore(source,Save.read_slot(path)))
+		assert(source.resource_priority.legacy_mixed_orders and source.workers[0].target==first)
+		worker=source
+		for tick in range(3000):
+			if worker.workers[0].target==second:break
+			worker.advance(Sim.STEP)
+		assert(worker.cells[first]=="floor" and worker.workers[0].target==second)
+		for tick in range(3000):
+			if worker.cells[second]=="floor":break
+			worker.advance(Sim.STEP)
+		assert(worker.cells[first]=="floor" and worker.cells[second]=="floor" and worker.queued.is_empty())
+		assert(Save.delete_slot(path)==OK)
+	return true

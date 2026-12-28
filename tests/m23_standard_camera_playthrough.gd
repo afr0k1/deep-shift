@@ -4,7 +4,7 @@ var resumed:=false
 var max_slugs:=0
 var lost_power:=false
 func signature()->Array:
- return [g.sim.crystals,g.sim.delivered_crystals,g.sim.elapsed_ticks,g.sim.stock_slug.duplicate(true),g.sim.slug_drains.duplicate(true),g.sim.workers.duplicate(true),g.sim.piles.duplicate(true)]
+ return [g.sim.crystals,g.sim.delivered_crystals,g.sim.elapsed_ticks,g.sim.stock_slug.duplicate(true),g.sim.slug_drains.duplicate(true),g.sim.workers.duplicate(true),g.sim.piles.duplicate(true),g.sim.oxygen_remaining]
 func go():
  root.size=Vector2i(1280,720)
  g=Game.instantiate();root.add_child(g);await process_frame
@@ -15,6 +15,8 @@ func go():
  if powered:
   cell(Vector2i(2,8),KEY_3)
   clock_until("live power station",func():return g.sim.structures.get(Vector2i(2,8),{}).get("powered",false),40.)
+  cell(Vector2i(1,8),KEY_5)
+  assert(g.sim.structures.get(Vector2i(1,8),{}).get("powered",false))
  for c in ([Vector2i(10,15),Vector2i(21,17)] if powered else [Vector2i(10,6),Vector2i(21,12)]):
   point(c);clock_until("gate "+str(c),func():return g.sim.cells[c] in ["floor","rubble"],50.)
  for wave in 140:

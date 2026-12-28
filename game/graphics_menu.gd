@@ -20,6 +20,8 @@ var _fullscreen := CheckButton.new()
 var _vsync := CheckButton.new()
 var _edge_pan := CheckButton.new()
 var _field_hints := CheckButton.new()
+var _classic_selection_hold := CheckButton.new()
+var _context_terrain_card := CheckButton.new()
 var _cave_light := HSlider.new()
 var _cave_readout := Label.new()
 var _sound_volume := HSlider.new()
@@ -83,6 +85,21 @@ func _ready() -> void:
 	rows.add_child(_label("Подсказки на поле", TEXT, 17))
 	rows.add_child(_field_hints)
 	_field_hints.tooltip_text="Показывает короткие подсказки у указателя в пещере. Меню, обозначения приказов и предупреждения остаются."
+	var classic_label:=_label("Классическая остановка при выборе", TEXT, 17)
+	var classic_help:="При выборе мышью временно останавливает одного пешего шахтёра, сохраняя его задачу и груз. Не останавливает группу, технику или оплаченные работы. Смена выбора возобновляет прежнюю задачу."
+	classic_label.tooltip_text=classic_help
+	classic_label.mouse_filter=Control.MOUSE_FILTER_PASS
+	rows.add_child(classic_label)
+	rows.add_child(_classic_selection_hold)
+	_classic_selection_hold.tooltip_text=classic_help
+	var context_label:=_label("Карточка стены и пола", TEXT, 17)
+	var context_help:="В обычном режиме бурения ЛКМ только выбирает разведанную стену или пол; приказ отдаётся кнопкой карточки. Выбранный инструмент и прежние горячие клавиши работают как раньше."
+	context_label.tooltip_text=context_help
+	context_label.mouse_filter=Control.MOUSE_FILTER_PASS
+	rows.add_child(context_label)
+	rows.add_child(_context_terrain_card)
+	_context_terrain_card.tooltip_text=context_help
+	_context_terrain_card.accessibility_name=context_label.text
 	rows.add_child(_label("Освещение пещеры", TEXT, 17))
 	_percent_row(rows,_cave_light,_cave_readout,"Меняет только общий свет в пещере. Кристаллы, лава, местные лампы и туман не меняются.",Preferences.CAVE_LIGHT_MIN,Preferences.CAVE_LIGHT_MAX)
 	rows.add_child(_label("Масштаб интерфейса", TEXT, 17))
@@ -99,7 +116,7 @@ func _ready() -> void:
 	_percent_row(rows,_machine_volume,_machine_readout,"Двигатели машин и работа бура. Не меняет шаги, обвалы и музыку.")
 	rows.add_child(_label("Музыка", TEXT, 17))
 	_percent_row(rows, _music_volume, _music_readout, "Только фоновая музыка. Не меняет громкость игровых эффектов.")
-	for control in [_quality,_fullscreen,_vsync,_edge_pan,_field_hints,_hud_scale,_apply,_back]:
+	for control in [_quality,_fullscreen,_vsync,_edge_pan,_field_hints,_classic_selection_hold,_context_terrain_card,_hud_scale,_apply,_back]:
 		control.add_theme_font_size_override("font_size", 17)
 		control.add_theme_color_override("font_color", TEXT)
 		control.add_theme_stylebox_override("normal", _plate(Color("#4b3b2e"), Color("#977044"), 8))
@@ -122,7 +139,7 @@ func _ready() -> void:
 	_back.pressed.connect(func(): close_requested.emit())
 	_apply.pressed.connect(func(): apply_requested.emit({
 		"quality":LEVELS[_quality.selected], "fullscreen":_fullscreen.button_pressed,
-		"vsync":_vsync.button_pressed, "edge_pan":_edge_pan.button_pressed, "field_hints":_field_hints.button_pressed, "cave_light":int(_cave_light.value), "hud_scale":HUD_SCALES[_hud_scale.selected],
+		"vsync":_vsync.button_pressed, "edge_pan":_edge_pan.button_pressed, "field_hints":_field_hints.button_pressed, "classic_selection_hold":_classic_selection_hold.button_pressed, "context_terrain_card":_context_terrain_card.button_pressed, "cave_light":int(_cave_light.value), "hud_scale":HUD_SCALES[_hud_scale.selected],
 		"sound_volume":int(_sound_volume.value), "machine_volume":int(_machine_volume.value), "music_volume":int(_music_volume.value), "orbit_speed":int(_orbit_speed.value)}))
 	get_viewport().size_changed.connect(_resize_density)
 	_resize_density()
@@ -138,7 +155,7 @@ func _resize_density()->void:
 	for node in _rows.get_children():
 		if node is Label:node.add_theme_font_size_override("font_size",15 if compact else 17)
 	for slider in [_orbit_speed,_cave_light,_machine_volume,_sound_volume,_music_volume]:slider.custom_minimum_size.y=22 if compact else 26
-	for control in [_quality,_fullscreen,_vsync,_edge_pan,_field_hints,_hud_scale,_apply,_back]:
+	for control in [_quality,_fullscreen,_vsync,_edge_pan,_field_hints,_classic_selection_hold,_context_terrain_card,_hud_scale,_apply,_back]:
 		control.add_theme_font_size_override("font_size",15 if compact else 17)
 		control.add_theme_stylebox_override("normal",_plate(Color("#4b3b2e"),Color("#977044"),4 if compact else 8))
 		control.add_theme_stylebox_override("hover",_plate(Color("#66523a"),GOLD,4 if compact else 8))
@@ -172,6 +189,8 @@ func open(values: Dictionary) -> void:
 	_vsync.button_pressed = values.get("vsync",true)
 	_edge_pan.button_pressed = values.get("edge_pan",true)
 	_field_hints.button_pressed = values.get("field_hints",true)
+	_classic_selection_hold.button_pressed = values.get("classic_selection_hold",false)
+	_context_terrain_card.button_pressed = values.get("context_terrain_card",false)
 	_cave_light.value = int(values.get("cave_light",100))
 	_cave_readout.text = "%d%%"%int(_cave_light.value)
 	_sound_volume.value = int(values.get("sound_volume",75))

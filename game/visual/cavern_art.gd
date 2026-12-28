@@ -1,6 +1,7 @@
 extends RefCounted
 ## Cutaway geology, flowing liquids and conductive deck plates.
 ## Mesh coordinates are local; rock relief is sampled continuously in world space.
+const Shore:=preload("res://game/shore_ground.gd")
 const LOOSE_WALL_PAINT := Color("534b46")
 const RELIEF = preload("res://game/visual/cave_relief.gdshader")
 const ROOM_RELIEF = preload("res://game/visual/room_geology.gdshader")
@@ -360,22 +361,30 @@ func _cut_crystal(at: Vector3,heading: Vector3,reach: float,radius: float,twist:
 	var cap := Color("ade75c",.39) if bright else Color("8ecd43",.27)
 	_cap(rings[3],_mineral_point(at+along*reach*ClassicCrystal.SIZE_FACTOR),cap)
 
-func _seam(kind: String,mask: int,faces: PackedVector3Array,variant: int) -> void:
+# Always generate a group's deterministic geometry before dropping it.
+# Depletion must not move any surviving facet or alter the opaque host.
+func _discard_seam_vertices(from:int)->void:
+	_points.resize(from);_normals.resize(from);_colors.resize(from)
+
+func _seam(kind: String,mask: int,faces: PackedVector3Array,variant: int,remaining:=4) -> void:
 	var gem := kind == "crystal"
 	var facing := _vein_face(mask,variant)
 	var axis := facing.cross(Vector3.UP)
 	var trace := _rand(-.085,.085)
 	var spread := _rand(.18,.34)
 	for i in 3:
+		var group_start:=_points.size()
 		var u := -.25+.25*float(i)
 		var c := facing*(trace+spread*u) + axis*u
 		c.y = _seam_bed(faces,c)-.018
 		var matrix := Color("52632b",.025) if gem else Color("664039",.018)
 		_flake(c,Vector3(.105,.066,.094),_rand(-.35,.35),_rand(-.19,.25),matrix,7,true)
+		if remaining<[1,3,4][i]:_discard_seam_vertices(group_start)
 	if gem:
 		# Compact central pair and lower satellite cuts; exposed rock apron
 		# remains large and opaque even when every surrounding tile is hidden.
 		for i in 7:
+			var group_start:=_points.size()
 			var u := [-.19,-.09,.053,.17,-.135,.018,.137][i] as float
 			var front := .08 if i>=4 else 0.
 			var c := facing*(trace+spread*u+front)+axis*u
@@ -385,9 +394,13 @@ func _seam(kind: String,mask: int,faces: PackedVector3Array,variant: int) -> voi
 			var radius := _rand(.079,.093) if main else _rand(.043,.067)
 			var ray := Vector3.UP*.85 + facing*_rand(.43,.64) + axis*_rand(-.31,.31)
 			_cut_crystal(c,ray,reach,radius,_rand(-.65,.58),main)
+			# Four reserves, retaining one bright main shard and one small
+			# satellite at the last unit. All seeds/placements stay stable.
+			if remaining<[4,1,3,2,4,1,3][i]:_discard_seam_vertices(group_start)
 	else:
 		# Oxidized copper-bearing grains sit inside broken host-rock ridges.
 		for i in 24:
+			var group_start:=_points.size()
 			var strand := i%3
 			var u := _rand(-.33,.33)
 			var c := axis*u + facing*(.025+trace+u*.36+float(strand)*.103+_rand(-.044,.045))
@@ -400,20 +413,22 @@ func _seam(kind: String,mask: int,faces: PackedVector3Array,variant: int) -> voi
 			if i in [2,4,8,14,19]:
 				_flake(c+Vector3.UP*(r*.54+.021),Vector3(w*.42,r*.27,r*.59),_rand(0.,TAU),.15,
 					Color("c39459",.09),5,true)
+			if remaining<[4,3,2,1,3,1,4,2][i%8]:_discard_seam_vertices(group_start)
 
 	# The old PC seam textures show groups of mineral fragments scattered
 	# across the rock face, separated by dark host. Seat compact groups on
 	# every exposed face, not just the first camera-facing top ridge.
 	for direction in 4:
 		if mask & (1<<direction): continue
-		_face_minerals(gem,faces,AXES[direction],direction)
+		_face_minerals(gem,faces,AXES[direction],direction,remaining)
 
-func _face_minerals(gem: bool, faces: PackedVector3Array, outward: Vector3, direction: int) -> void:
+func _face_minerals(gem: bool, faces: PackedVector3Array, outward: Vector3, direction: int,remaining:=4) -> void:
 	var lateral := outward.cross(Vector3.UP)
 	# Embedded lenticular streaks follow the host face, leaving dark gaps
 	# between pockets rather than a necklace of identical bright dots.
 	var lift:=_rand(.31,.52);var slope:=_rand(.29,.64)*(1. if direction%2==0 else -1.)
 	for k in 3:
+		var group_start:=_points.size()
 		var u:float=[-.21,.015,.19][k]+_rand(-.024,.024)
 		var c:=lateral*u+Vector3.UP*(lift+u*slope)
 		var len_:=_rand(.066,.123);var thick:=_rand(.023,.055)
@@ -429,11 +444,20 @@ func _face_minerals(gem: bool, faces: PackedVector3Array, outward: Vector3, dire
 				var aa:=verts[0];var bb:=verts[i];var cc:=verts[i+1]
 				if (cc-aa).cross(bb-aa).dot(outward)<0.:_tri(aa,cc,bb,shade)
 				else:_tri(aa,bb,cc,shade)
+		if remaining<[1,2,4][k]:_discard_seam_vertices(group_start)
+	# Keep the bright lower cut at the final reserve, but stagger
+	# individual side shards across all four ranks. In particular 2→1
+	# must actually remove angular crystal facets from the exposed faces,
+	# not just lose a thin top streak. Full geometry and RNG are unchanged.
+	const SHARD_RANKS := [[1,3,4],[2,4,1],[3,2,4]]
+	# Higher copper nodules thin out before the low exposed pocket.
+	const ORE_FACE_RANKS := [[1,1,2,2],[2,3,3,4],[3,4,4,4]]
 	for group in 3:
 		var band := [-.19,.17,-.045][(group+direction)%3] as float
 		var height := [.26,.47,.68][group] as float
 		var center := lateral*(band+_rand(-.032,.032))+Vector3.UP*(height+_rand(-.035,.035))
 		for shard in (3 if gem else 4):
+			var group_start:=_points.size()
 			var spread := [.0,-.045,.050,.020][shard] as float
 			var point := center+lateral*spread+Vector3.UP*(.028 if shard==2 else -.012*shard)
 			var contact := _exposed_face(faces,point,outward)
@@ -442,6 +466,7 @@ func _face_minerals(gem: bool, faces: PackedVector3Array, outward: Vector3, dire
 				point += outward*(contact-.027)
 				var ray := Vector3.UP*.88+outward*.24+lateral*_rand(-.23,.23)
 				_cut_crystal(point,ray,_rand(.084,.137),_rand(.036,.054),_rand(-.39,.39),shard==0)
+				if remaining<SHARD_RANKS[group][shard]:_discard_seam_vertices(group_start)
 			else:
 				point += outward*(contact-.014)
 				var copper := Color("87533f",.025).lerp(Color("d28b59",.059),_rand(.4,.96))
@@ -450,6 +475,7 @@ func _face_minerals(gem: bool, faces: PackedVector3Array, outward: Vector3, dire
 				if shard==0:
 					_flake(point+outward*.018+Vector3.UP*.013,Vector3(radius*.64,.015,radius*.56),
 						_rand(0.,TAU),-.22,Color("d8a169",.063),5,true)
+				if remaining<ORE_FACE_RANKS[group][shard]:_discard_seam_vertices(group_start)
 
 
 func _instance(mesh: ArrayMesh) -> MeshInstance3D:
@@ -521,12 +547,20 @@ func _waterline(mesh: ArrayMesh,mask: int) -> void:
 func tile(kind: String, seed: int) -> Node3D:
 	return tile_with_neighbors(kind,seed,0)
 
-func tile_with_neighbors(kind: String, seed: int, mask: int, depth: int = 1, frozen_rubble := false) -> Node3D:
+func tile_with_neighbors(kind: String, seed: int, mask: int, depth: int = 1, frozen_rubble := false, crystal_units:=0, ore_units:=0, cut_axis:=Vector2i.ZERO,grade:=0) -> Node3D:
 	var variant := posmod(seed,9)
 	if not kind in ROCKS and not kind in ["water","lava"]: mask = 0
 	depth = clampi(depth,1,3) if kind=="rubble" else 0
 	frozen_rubble = frozen_rubble and depth > 0
 	var key := "%s/%d/%d/%d"%[kind,variant,mask,depth]
+	crystal_units=clampi(crystal_units,0,4) if kind=="crystal" else 0
+	# A complete staged seam is exactly the existing mineral mesh. Partial
+	# reserves alone get new cached variants; ordinary ore never does.
+	ore_units=clampi(ore_units,0,4) if kind=="ore" else 0
+	var reserves:=maxi(ore_units,crystal_units)
+	if reserves>0 and reserves<4:key+="/reserves%d"%reserves
+	if kind!="floor":grade=0
+	if grade>0:key+="/shore%d"%grade
 	if frozen_rubble:
 		key += "/frozen"
 	if not _cache.has(key):
@@ -547,9 +581,14 @@ func tile_with_neighbors(kind: String, seed: int, mask: int, depth: int = 1, fro
 				_surface(m,0)
 		else:
 			var soil := Color("504439")
-			_ground(0,soil)
+			if grade>0:
+				for z in Shore.N:
+					for x in Shore.N:
+						var a:=Shore.vertex(grade,x,z);var b:=Shore.vertex(grade,x+1,z);var c:=Shore.vertex(grade,x+1,z+1);var d:=Shore.vertex(grade,x,z+1)
+						_tri(a,b,c,soil);_tri(c,d,a,soil)
+			else:_ground(0,soil)
 			_surface(m,7 if kind != "fog" else 1)
-			if kind not in ROCKS:
+			if kind not in ROCKS and grade==0:
 				_debris(kind,soil,depth,frozen_rubble)
 				_surface(m,11)
 				if kind == "rubble":
@@ -566,16 +605,56 @@ func tile_with_neighbors(kind: String, seed: int, mask: int, depth: int = 1, fro
 				_surface(m,_wall_style(kind) if kind != "fog" else 0)
 				_pick_heights[key] = _center_height(m)
 				if kind in ["crystal","ore"]:
-					_seam(kind,mask,m.get_faces(),variant)
+					_seam(kind,mask,m.get_faces(),variant,reserves if reserves>0 else 4)
 					for index in _points.size():
 						_points[index] = _mineral_point(_points[index])
 					_trim_seam_faces(false)
 					_surface(m,4)
 		_cache[key] = m
+	# Only an explicitly directional, depleted host gets a derived mesh.
+	# Its stock and floor mesh remain shared; no frame-by-frame deformation.
+	var cut:=crystal_units in [1,2,3] and absi(cut_axis.x)+absi(cut_axis.y)==1
+	if cut:
+		var derived:=key+"/cut%d,%d"%[cut_axis.x,cut_axis.y]
+		if not _cache.has(derived):
+			var milled:=_inclined_seam(_cache[key],cut_axis,4-crystal_units)
+			_cache[derived]=milled
+			_pick_heights[derived]=milled.get_meta("host_pick_height")
+		key=derived
 	var node := _instance(_cache[key])
+	if grade>0:node.set_meta("shore_grade",grade)
+	if cut:node.set_meta("cut_face",cut_axis)
 	if _pick_heights.has(key):
 		node.set_meta("pick_height",_pick_heights[key])
+	if crystal_units>0:node.set_meta("staged_crystal_units",crystal_units)
+	if ore_units>0:node.set_meta("staged_ore_units",ore_units)
 	return node
+
+# Tilt the existing host and its surviving inclusions toward the single
+# reachable workface. Keep the opposite lip and floor fixed, preserve X/Z
+# and use physical face normals for directional light. No tile topology change.
+func _inclined_seam(source:ArrayMesh,axis:Vector2i,removed:int)->ArrayMesh:
+	var result:=ArrayMesh.new()
+	var grade:=float(removed)/3.
+	for surface in source.get_surface_count():
+		var arrays:=source.surface_get_arrays(surface)
+		if surface>0:
+			var pts:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+			for i in pts.size():
+				var p:=pts[i]
+				var toward:=p.x*axis.x+p.z*axis.y
+				if p.y>0.:p.y*=1.-.59*grade*smoothstep(-.4,.4,toward)
+				pts[i]=p
+			for i in range(0,pts.size(),3):
+				var n:Vector3=(pts[i+2]-pts[i]).cross(pts[i+1]-pts[i]).normalized()
+				if n.length_squared()>.99:
+					normals[i]=n;normals[i+1]=n;normals[i+2]=n
+			arrays[Mesh.ARRAY_VERTEX]=pts;arrays[Mesh.ARRAY_NORMAL]=normals
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		result.surface_set_material(surface,source.surface_get_material(surface))
+		if surface==1:result.set_meta("host_pick_height",_center_height(result))
+	return result
 
 # Render-only support for miners' boots. The grid belongs to the cached
 # rubble mesh itself: depth, frozen chips and authored seed cannot drift

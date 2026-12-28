@@ -35,3 +35,30 @@ func _remove(cell: Vector2i) -> void:
 	_nodes[cell].queue_free()
 	_nodes.erase(cell)
 	_amounts.erase(cell)
+
+# On a deliberate click only. Use the triangles displayed at this exact seed and
+# stock count; a neighbouring crystal must never masquerade as an ore specimen.
+func specimen_at(cell:Vector2i,cam:Camera3D,screen:Vector2)->String:
+	var node:MeshInstance3D=_nodes.get(cell)
+	if not is_instance_valid(node) or not node.is_visible_in_tree() or node.mesh==null:return ""
+	var origin:=node.to_local(cam.project_ray_origin(screen))
+	var ray:Vector3=node.global_transform.basis.inverse()*cam.project_ray_normal(screen)
+	if node.mesh.get_aabb().intersects_ray(origin,ray)==null:return ""
+	var closest:=INF;var kind:=""
+	for surface in node.mesh.get_surface_count():
+		var material:=node.mesh.surface_get_material(surface)
+		var crystal:bool=art.glass.has(material)
+		if not crystal and not art.metals.has(material):continue
+		var arrays:=node.mesh.surface_get_arrays(surface)
+		var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+		var indices=arrays[Mesh.ARRAY_INDEX]
+		var count:int=indices.size() if indices!=null else vertices.size()
+		for j in range(0,count,3):
+			var a:Vector3=vertices[indices[j] if indices!=null else j]
+			var b:Vector3=vertices[indices[j+1] if indices!=null else j+1]
+			var c:Vector3=vertices[indices[j+2] if indices!=null else j+2]
+			var hit=Geometry3D.ray_intersects_triangle(origin,ray,a,b,c)
+			if hit==null:continue
+			var distance:=origin.distance_squared_to(hit)
+			if distance<closest:closest=distance;kind="crystal" if crystal else "ore"
+	return kind

@@ -3,7 +3,7 @@ func go():
  root.size=Vector2i(1280,720);captures=DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().is_empty()
  g=Game.instantiate();root.add_child(g);await process_frame
  assert(Campaign.entry("m20",g.completed).unlocked)
- await launch_row(19)
+ await launch_row(19,true)
  assert(g.current_id=="m20" and g.world.view_mode=="top")
  g.set_process(false);g._process(.01)
  assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
@@ -23,6 +23,7 @@ func go():
  clock_until("survey southern gap",func():return g.sim.revealed.has(Vector2i(23,17)),30.)
  cell(Vector2i(23,17),KEY_1)
  clock_until("HQ reached",func():return g.sim.finished and g.sim.recovered_hq,60.)
+ if "report" in OS.get_cmdline_user_args() or "report-before" in OS.get_cmdline_user_args():await preload("res://tests/support/expedition_story_checks.gd").show(self,g,"foot")
  await shot("03-hq")
  print("M20_SCREEN_OK air=",g.sim.oxygen_remaining," t=",frame/30.)
  g._show_menu();g.queue_free();await process_frame;await process_frame;await process_frame;quit()

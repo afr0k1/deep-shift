@@ -11,6 +11,7 @@ func go():
 	await shot("01-fall")
 	clock_until("actual brace",func():return g.sim.reinforced_walls.has(wall),45.)
 	print("LOCK ",g.sim.collapse_sources[wall]," depth ",g.sim.rubble_depth.get(tile,0))
+	assert(g._threat_notices.landslide.count==1 and g._threat_notices.landslide.site==tile)
 	await shot("02-lock")
 	var count=int(g.sim.collapse_sources[wall].bursts);var stamp=g.sim.elapsed_ticks
 	key(KEY_SPACE);g._process(.5);assert(g.sim.elapsed_ticks==stamp);key(KEY_SPACE)
@@ -34,5 +35,5 @@ func go():
 	assert(confirmed[0],"Pick accessible rubble in the normal viewport")
 	clock_until("sweep",func():return g.sim.cells[tile]=="floor",60.)
 	for i in 360:g._process(1./30.)
-	assert(g.sim.cells[tile]=="floor" and g.sim.collapse_sources[wall].bursts==count)
+	assert(g.sim.cells[tile]=="floor" and g.sim.collapse_sources[wall].bursts==count and not g._threat_notices.has("landslide"))
 	await shot("03-clear");g._show_menu();g.queue_free();await process_frame;await process_frame;await process_frame;print("BRACE_CLEAR ",count);quit()

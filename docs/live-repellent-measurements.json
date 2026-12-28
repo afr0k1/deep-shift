@@ -1,0 +1,59 @@
+{
+  "full": {
+    "frames": 177664,
+    "master_peak_dBFS": -15.76,
+    "pulse_tick": 680,
+    "network_disrupted": false,
+    "master_delay": 90,
+    "master_reconstruction_error_dBFS": -98.75,
+    "pulse_seconds": 0.7663,
+    "pulse_RMS_dBFS": -29.19,
+    "other_RMS_dBFS": -28.86,
+    "pulse_to_other_dB": -0.33,
+    "drillers_at_pulse": 4,
+    "min_drillers_during_pulse": 3,
+    "foot_RMS_dBFS": -34.81,
+    "drill_RMS_dBFS": -34.14
+  },
+  "no_order": {
+    "frames": 180224,
+    "master_peak_dBFS": -12.79,
+    "pulse_tick": null,
+    "network_disrupted": true,
+    "master_delay": 90,
+    "master_reconstruction_error_dBFS": -99.0
+  },
+  "far": {
+    "frames": 180224,
+    "master_peak_dBFS": -38.31,
+    "pulse_tick": 680,
+    "network_disrupted": false,
+    "master_delay": 90,
+    "master_reconstruction_error_dBFS": -99.11
+  },
+  "machines_off": {
+    "frames": 180224,
+    "master_peak_dBFS": -16.63,
+    "pulse_tick": 680,
+    "network_disrupted": false,
+    "master_delay": 90,
+    "master_reconstruction_error_dBFS": -98.74,
+    "pulse_seconds": 0.7663,
+    "pulse_RMS_dBFS": -29.19,
+    "other_RMS_dBFS": -31.26,
+    "pulse_to_other_dB": 2.07,
+    "normal_and_muted_machine_pulse_identical": true
+  },
+  "mute": {
+    "frames": 180224,
+    "master_peak_dBFS": null,
+    "pulse_tick": 680,
+    "network_disrupted": false
+  },
+  "default": {
+    "frames": 180224,
+    "master_peak_dBFS": null,
+    "pulse_tick": 680,
+    "network_disrupted": false
+  }
+}

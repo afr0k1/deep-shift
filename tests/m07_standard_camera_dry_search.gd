@@ -52,6 +52,6 @@ func go():
  point(Vector2i(20,10));clock_until("stranded miner",func():return g.sim.finished,300.)
  assert(g.sim.rescued==1 and not g.sim.failed and g.sim.delivered_crystals==0 and g.hud._victory.visible)
  assert(g.sim.workers.back().belt_level==0 and g.sim.workers.back().tools==["drill"])
- assert(g.hud._result.text=="Спасено: 1/1")
+ assert(g.hud._result.text=="Найдено шахтёров: 1 из 1.")
  print("M07_SCREEN_SEARCH_OK only actual find counts; no crystal delivery; dry route; real save/continue; seconds=",g.sim.elapsed_active_seconds())
  await shot("search-result");quit()

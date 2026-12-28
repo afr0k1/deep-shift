@@ -17,7 +17,7 @@ func go():
 	assert(g.current_id=="m09" and not g.sim.revealed.has(Vector2i(10,10)))
 	g.sim.threat_dispatch.connect(func(kind,site,creature,_actor):hidden_events.append([kind,site,creature,g.sim.revealed.has(site)]))
 	clock_until("natural hidden ice monster emerges",func():return g.sim.monsters.any(func(m):return m.kind=="ice" and m.state=="roaming"),15.)
-	assert(hidden_events==[["monster",Vector2i(10,10),"ice",false]] and not g.hud._rescue_notice_badge.visible and g._threat_notices.is_empty() and not g.sim.revealed.has(Vector2i(10,10)))
+	assert(hidden_events==[["monster",Vector2i(10,10),"ice",false]] and not g._threat_notices.has("monster") and g._threat_notices.landslide.count==1 and not g.sim.revealed.has(Vector2i(10,10)))
 	# Only ordinary player input opens the middle cavern. No fog or state writes.
 	cell(Vector2i(8,13),KEY_1)
 	clock_until("middle cavern surveyed",func():return g.sim.revealed.has(Vector2i(17,14)),70.)
@@ -31,7 +31,7 @@ func go():
 	var center:Vector3=g.world.center+g.world.pan
 	assert(Vector2i(roundi(center.x),roundi(center.z))==site and before==[g.sim.revealed,g.sim.elapsed_ticks,g.sim.crystals,g.sim.ore,g.sim.workers])
 	input_click(g.hud._rescue_notice_close.get_global_rect().get_center());await process_frame
-	assert(g._threat_notices.is_empty() and not g.hud._rescue_notice_badge.visible)
+	assert(not g._threat_notices.has("monster") and g._threat_notices.landslide.count>0 and g.hud._rescue_notice_detail.text.contains("осыпь"))
 	# Go To intentionally repositions and zooms the camera. Use the radar
 	# as a player would to return to the next surveyed wall.
 	if not g.radar.visible:key(KEY_M)

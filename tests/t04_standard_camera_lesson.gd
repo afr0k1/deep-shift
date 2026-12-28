@@ -43,6 +43,9 @@ func go():
 	clock_until("physical truck load",func():return g.sim.workers.any(func(w):return w.vehicle=="small_truck" and not w.get("cargo_units",{}).is_empty()),65.)
 	await shot("t04-truck-load")
 	clock_until("truck delivery",func():return g.sim.truck_delivered>=2,80.)
+	await water_and_flight()
+
+func water_and_flight():
 	assert(not g.sim.finished and not g.sim.vehicle_lesson().water and g.world.lesson_display_cell==DOCK)
 	await checkpoint()
 	clock_until("free crew for dock",func():return g.sim.workers.any(func(w):return w.state=="idle" and w.vehicle==""),40.)

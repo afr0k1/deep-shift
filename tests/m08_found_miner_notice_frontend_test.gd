@@ -20,7 +20,7 @@ func go():
 		input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame;g.set_process(false);g._process(0.)
 		assert(g.current_id=="m08" and g.sim.rescued==2 and g._unread_found==0 and g._found_notice_pending.is_empty() and not g.hud._rescue_notice_badge.visible)
 		point(Last);clock_until("actual third shelter",func():return g.sim.finished,80.)
-		assert(g.sim.rescued==3 and g._unread_found==1 and not g.sim.failed and g.hud._victory.visible and g.hud._result.text=="Спасено: 3/3")
+		assert(g.sim.rescued==3 and g._unread_found==1 and not g.sim.failed and g.hud._victory.visible and g.hud._result.text=="Найдено шахтёров: 3 из 3.")
 		print("M08_FOUND_COLD_OK no prior notice replay, final real rescue and 3/3 victory")
 		quit();return
 	for i in range(1,8):g.completed.append("m%02d"%i)

@@ -41,6 +41,7 @@ func go():
 		var recruit:Button=g.hud._reinforcement_button;assert(recruit.is_visible_in_tree() and not recruit.disabled)
 		input_click(recruit.get_global_rect().get_center());await process_frame
 		clock_until("actual compound veteran arrives",func():return g.sim.workers.size()==n+1,20.)
+		if "named" in args:assert(g._worker_names.get(n)=="Искра")
 		assert(g.sim.workers[n].driver and g.sim.workers[n].belt_level==1 and g.sim.workers[n].tools==["drill"])
 		key(KEY_F5);assert(not Save.read_slot().is_empty())
 		print("COMBINED_VETERAN_DEPLOYED M13 actual arrival both driver and belt; stock untouched")
@@ -49,6 +50,7 @@ func go():
 		input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame;g.set_process(false);g._process(0.)
 		assert(g.current_id=="m13" and g.crew_service.assigned.size()==1)
 		var ix:int=g.crew_service.assigned.keys()[0]
+		if "named" in args:assert(g._worker_names.get(ix)=="Искра")
 		assert(g.sim.workers[ix].driver and g.sim.workers[ix].belt_level==1)
 		for c in [Vector2i(6,8),Vector2i(5,7),Vector2i(5,5)]:cell(c,KEY_1)
 		clock_until("crystals for platform and vehicle",func():return g.sim.crystals>=4,70.)

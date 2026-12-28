@@ -60,6 +60,9 @@ func go():
 	var b:=await buy_truck()
 	move_to(b,Vector2i(4,11))
 	assert(a!=b and g.sim.workers[a].vehicle=="small_truck" and g.sim.workers[b].vehicle=="small_truck")
+	if "course-setup" in OS.get_cmdline_user_args():
+		key(KEY_F5);assert(not Save.read_slot().is_empty())
+		print("WORKSHOP_COURSE_TWO_TRUCKS_READY two genuinely paid trucks and two crane lanes");quit();return
 	var old_ore:int=g.sim.ore
 	for i in [a,b]:
 		key(KEY_1);g.world.vehicle_pressed.emit(i);g._process(0.);await process_frame

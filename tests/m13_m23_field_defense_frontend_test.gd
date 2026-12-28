@@ -29,6 +29,8 @@ func go():
   assert(g.sim.workers.all(func(w):return w.tools==["drill"]))
   g.sim.defense_pusher_contact.connect(func(w,m,d):hits.append([w,m,d]))
   g.hud.priority_requested.emit("toggle_auto_collect")
+  if m23:
+   cell(Vector2i(2,10),KEY_1);clock_until("discover southern rock pocket",func():return g.sim.cells[Vector2i(2,10)] in ["rubble","floor"],50.)
   assert(select_worker(0));await layout_probe()
   var b:Button=g.hud._miner_buttons[tool][0];assert(not b.disabled)
   input_click(b.get_global_rect().get_center());await process_frame

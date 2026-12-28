@@ -10,7 +10,7 @@ const LIGHT := Color("d6faef")
 const HOLD := Vector3(0,0,.019)
 const DRILL_GRIP_HALF := .154
 const DRILL_TIP := Vector3(0,.045,.331)
-const NAMES := {"drill":"DrillTool","shovel":"ShovelTool","hammer":"HammerTool","freezer":"FreezerTool","pusher":"PusherTool"}
+const NAMES := {"drill":"DrillTool","shovel":"ShovelTool","hammer":"HammerTool","freezer":"FreezerTool","pusher":"PusherTool","light_guard":"LightGuardTool"}
 var _meshes: Dictionary = {}
 var _materials: Dictionary = {}
 var _surfaces: Dictionary = {}
@@ -25,6 +25,7 @@ func tool(kind: String) -> MeshInstance3D:
 			"hammer": _hammer()
 			"freezer": _freezer()
 			"pusher": _pusher()
+			"light_guard": _light_guard()
 		var geometry := ArrayMesh.new()
 		for c in _surfaces:
 			var surface := _surfaces[c] as SurfaceTool
@@ -56,6 +57,7 @@ func tool(kind: String) -> MeshInstance3D:
 		"shovel": node.rotation_degrees = Vector3(-26,-13,-13)
 		"hammer": node.rotation_degrees = Vector3(27,-11,-19)
 		"freezer", "pusher": node.rotation_degrees = Vector3(12,-16,-11)
+		"light_guard": node.rotation_degrees = Vector3(0,0,0)
 	return node
 
 func _material(c: Color) -> StandardMaterial3D:
@@ -226,3 +228,10 @@ func _pusher()->void:
 	_panel(amber,Vector3(0,.122,.040),Vector3(.079,.075,.022),Vector3(0,.04,0))
 	_rod(TEAL,Vector3(0,.139,.009),Vector3(0,.164,.009),.043,.038,12)
 	_rod(amber,Vector3(0,.160,.009),Vector3(.014,.244,-.006),.034,.003,6)
+
+# An abstract violet light-token: a toy-like visual marker rather than
+# a depiction of real hardware. The simulation owns its one-use state.
+func _light_guard() -> void:
+	_panel(TEAL,Vector3(0,.03,0),Vector3(.09,.10,.09))
+	_panel(Color("#b980fa"),Vector3(0,.125,0),Vector3(.14,.14,.14),Vector3(0,0,PI/4))
+	_panel(LIGHT,Vector3(0,.125,0),Vector3(.05,.18,.05))

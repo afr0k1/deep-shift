@@ -16,6 +16,7 @@ func _test() -> void:
 	root.add_child(game)
 	await process_frame
 	game.set_process(false)
+	if "classic" in OS.get_cmdline_user_args():game.graphics.set_preferences({"classic_selection_hold":true})
 	game.completed = Campaign.PLAYABLE.keys()
 	game.menu.mission_selected.emit("m02")
 	world = game.world
@@ -33,7 +34,7 @@ func _test() -> void:
 	assert(tile_clicks == [dry] and not world._crew_box_pending)
 	# Cool-down is not a GUI hack: the case releases over decorative HUD ink.
 	var box := _crew_bounds()
-	var start := box.position - Vector2(18,16)
+	var start := _empty_frame_corner(box)
 	var end := box.end + Vector2(17,17)
 	assert(not world._is_crew_pointer_blocked(start))
 	var ink: Vector2 = game.hud._foot.get_global_rect().position + Vector2(4,4)
@@ -46,6 +47,7 @@ func _test() -> void:
 	assert(world.crew_box_indices.is_empty() and not world._crew_box_pending)
 	_drag(start,end)
 	assert(world.crew_box_indices.size() >= 2, "visible stock m02 crew did not select")
+	assert(sim.workers.size()>1 and not range(sim.workers.size()).any(func(i):return sim.is_classic_worker_held(i)))
 	var group: Array = world.crew_box_indices.duplicate()
 	var hidden := Campaign.PATH_TO_POWER_RESERVE
 	assert(not sim.revealed.has(hidden))
@@ -85,7 +87,7 @@ func _test() -> void:
 	game.menu.mission_selected.emit("m02")
 	await process_frame
 	box = _crew_bounds()
-	start = box.position - Vector2(18,16)
+	start = _empty_frame_corner(box)
 	end = box.end + Vector2(17,17)
 	_drag(start,end)
 	assert(world.crew_box_indices.size() >= 2)
@@ -132,6 +134,21 @@ func _test() -> void:
 	assert(not world._crew_box_pending and tile_clicks.size() == prior_tiles)
 	print("GENERAL_CREW_BOX_OK: visible crew, single click, HUD blocked, fog/active work untouched, top/aim/pause isolation, no-fog outside start")
 	quit(0)
+
+# The current M02 opening camera puts the old fixed (18,16)
+# margin inside a real miner-pick radius. Find an ordinary blank
+# floor pixel outside the rectangle instead of simulating a drag
+# that really began on a unit.
+func _empty_frame_corner(box:Rect2)->Vector2:
+	for margin in [22,26,30,36,44,52,60,72,84,96]:
+		var p:=box.position-Vector2(margin,margin)
+		if world._is_crew_pointer_blocked(p):continue
+		var cell:Vector2i=world._pick(p)
+		if world._pick_miner(p,world._pick_distance_sq)>=0 or world._pick_vehicle(p,world._pick_distance_sq,cell)>=0:continue
+		if world.kinds.has(cell) and sim.revealed.has(cell) and (sim.cells.get(cell)!="floor" or sim.structures.has(cell) or sim.roads.has(cell) or sim.construction_sites.has(cell)):continue
+		return p
+	assert(false,"No ordinary blank start for crew-frame gesture")
+	return Vector2.INF
 
 func _crew_bounds() -> Rect2:
 	var bounds := Rect2(world.cam.unproject_position(world.miners[0].position+Vector3.UP*.3),Vector2.ZERO)

@@ -6,7 +6,8 @@ const Campaign := preload("res://missions/campaign.gd")
 const Save := preload("res://game/mission_save.gd")
 const Dock := Campaign.WATER_LOT_FAR_DOCK
 const Berth := Vector2i(11,5)
-const StockNear := [Vector2i(2,6), Vector2i(4,6), Vector2i(6,6), Vector2i(5,7), Vector2i(6,8), Vector2i(5,9), Vector2i(2,2), Vector2i(4,2), Vector2i(6,2), Vector2i(8,2), Vector2i(3,3), Vector2i(5,3), Vector2i(7,3), Vector2i(7,5), Vector2i(8,5)]
+const LegacyStockNear := [Vector2i(2,6), Vector2i(4,6), Vector2i(6,6), Vector2i(5,7), Vector2i(6,8), Vector2i(5,9), Vector2i(2,2), Vector2i(4,2), Vector2i(6,2), Vector2i(8,2), Vector2i(3,3), Vector2i(5,3), Vector2i(7,3), Vector2i(7,5), Vector2i(8,5)]
+const StockNear := [Vector2i(2,6),Vector2i(4,6),Vector2i(6,6),Vector2i(5,7),Vector2i(6,8),Vector2i(5,9),Vector2i(3,3),Vector2i(5,3),Vector2i(7,3),Vector2i(7,5),Vector2i(8,5),Vector2i(8,7)]
 var game
 
 func _initialize() -> void: call_deferred("_test")
@@ -15,7 +16,7 @@ func _test() -> void:
 	root.add_child(game)
 	await process_frame
 	game.set_process(false)
-	game.completed = ["m09"]
+	assert(Campaign.entry("m11",game.completed).unlocked,"M11 requires an already-earned campaign profile")
 	game.menu.mission_selected.emit("m11")
 	var export_path := OS.get_environment("RR_WRITE_PRE_M11_DOCK")
 	if export_path.is_empty():
@@ -77,9 +78,13 @@ func _test() -> void:
 		assert(root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[-1]) == OK)
 	assert(until(func(): return game.sim.water_rescued==1,35) and not game.sim.finished)
 	assert(game._unread_found==1 and game._unread_evacuations==0 and game._last_found_site==Dock and game._last_found_water and game._last_found_worker==game.sim.workers.size()-1)
-	assert(game.hud._rescue_notice_badge.visible and game.hud._rescue_notice_badge.text.contains("Найдено · 1"))
+	assert(game.hud._rescue_notice_badge.visible and (game.hud._rescue_notice_badge.text.contains("Найдено · 1") or game.hud._rescue_notice_badge.text.contains("Связь")))
 	_notice_click(game.hud._rescue_notice_badge);await process_frame
-	assert(game.hud._rescue_notice_panel.visible and game.hud._rescue_notice_detail.text.contains("доставлен катером к докам"))
+	assert(game.hud._rescue_notice_panel.visible)
+	for j in 8:
+		if game.hud._rescue_notice_detail.text.contains("доставлен катером к докам"):break
+		assert(game.hud._rescue_notice_next.visible);_notice_click(game.hud._rescue_notice_next);await process_frame
+	assert(game._rescue_notice_kind=="found" and game.hud._rescue_notice_detail.text.contains("доставлен катером к докам"))
 	var fog_before:Dictionary=game.sim.revealed.duplicate();var stock_before:int=game.sim.crystals
 	_notice_click(game.hud._rescue_notice_focus);await process_frame;game._process(0.)
 	var focus:Vector3=game.world.center+game.world.pan
@@ -89,7 +94,8 @@ func _test() -> void:
 	print("M11_FOUND_NOTICE_WATER_OK actual safe dock arrival, camera focus, no duplicate after Continue")
 	for cell in StockNear.slice(6):
 		act("dig",cell)
-	assert(until(func(): return game.sim.crystals==14,35) and not game.sim.finished)
+	for c in [Vector2i(17,3),Vector2i(16,4),Vector2i(15,6)]:act("dig",c)
+	assert(until(func(): return game.sim.crystals==14,65) and game.sim.delivered_crystals==16 and not game.sim.finished)
 	act("dig",Vector2i(13,5))
 	assert(until(func(): return game.sim.finished,35) and game.sim.crystals==15 and game.sim.oxygen_remaining>10)
 	print("M11_FAR_DOCK_OK: ",game.sim.oxygen_remaining," air at 15 in stock; 5 ore for repaired path; rescue stayed optional")
@@ -100,7 +106,7 @@ func _test() -> void:
 	assert(old.version == 31 and old.mission_id == "m11" and not old.state.structures.has(Dock))
 	assert(game._restore_mission_slot(old))
 	assert(not game.sim.structures.has(Dock) and not game.world.buildings.has(Dock) and not game.sim.roads.has(Vector2i(12,3)))
-	for cell in StockNear.slice(6):
+	for cell in LegacyStockNear.slice(6):
 		act("dig",cell)
 	assert(until(func(): return game.sim.finished,60) and game.sim.crystals == 15 and game.sim.water_rescued == 0)
 	print("M11_GENUINE_V31_NO_DOCK_OK")

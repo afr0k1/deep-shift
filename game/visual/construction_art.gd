@@ -83,6 +83,23 @@ func site(kind: String, delivered: int, total: int, ore: int = -1, studs: int = 
 
 # Red / yellow moulded feet and a nested stripe rail, authored from the PC
 # barrier's distinct posts and telescoping carry/place asset names.
+# A reserved equipment drop spot, not a mineral building foundation.
+func equipment_drop_marker()->Node3D:
+	var key:="equipment_drop_marker"
+	if not cache.has(key):
+		if geom.mats.is_empty():geom._materials()
+		geom.buckets.clear()
+		for x in [-1,1]:
+			for z in [-1,1]:
+				geom._h(2,Vector3(x*.31,.006,z*.40),.20,.012,.043,.005)
+				geom._h(2,Vector3(x*.39,.006,z*.32),.043,.012,.20,.005)
+		var mesh:=ArrayMesh.new()
+		for st in geom.buckets.values():st.index();st.commit(mesh)
+		cache[key]=mesh
+	var mark:=MeshInstance3D.new();mark.mesh=cache[key];mark.name="DeliveryMark"
+	mark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mark
+
 func carried_barrier()->Node3D:
 	if geom.mats.is_empty():geom._materials()
 	var part:=_barrier(false)

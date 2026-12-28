@@ -11,6 +11,9 @@ const LINE := Color("#7dff8d")
 const Simulation=preload("res://game/mine_sim.gd")
 const NONE:=Vector2i(-1,-1)
 const VEHICLE_NAMES:Dictionary={"small_truck":"Малый самосвал","small_digger":"Малый бур","granite_grinder":"Granite Grinder","chrome_crusher":"Chrome Crusher","hover_scout":"Hover Scout","tunnel_scout":"Tunnel Scout","rapid_rider":"Rapid Rider","cargo_carrier":"Cargo Carrier","loader_dozer":"Loader Dozer","small_laser_cutter":"Малый резак","large_laser_cutter":"Большой резак"}
+# Hidden chart surfaces intentionally use a lower-contrast palette. A mapped
+# cavern is not a discovered floor and gets no contents, alerts or icons.
+const CHART_COLORS:Dictionary={"cavern":Color("#477157"),"wall":Color("#69597d"),"dirt":Color("#7c637e"),"hard_rock":Color("#554568"),"solid_rock":Color("#42354f"),"crystal":Color("#537e63"),"ore":Color("#886e53")}
 const TILE_NAMES:Dictionary={"floor":"Пол пещеры","base":"Штаб","dirt":"Мягкая порода","wall":"Рыхлая порода","hard_rock":"Твёрдая порода","solid_rock":"Сплошная скала","lava":"Лава","water":"Вода","crystal":"Кристальная жила","ore":"Рудная жила","rubble":"Щебень"}
 
 class RadarSurface extends Control:
@@ -109,7 +112,9 @@ func reset_view(clear_survey:=true)->void:
 func _worker_position(index:int)->Vector2:
 	if sim==null or index<0 or index>=sim.workers.size():return Vector2.INF
 	var w:Dictionary=sim.workers[index]
-	if w.state in ["evacuated","carrier_stowed"] or w.get("ferry_passenger",false):return Vector2.INF
+	# ferry_passenger belongs to the sailor, not a second roster entry. His
+	# hull stays on the map; only genuinely stowed crew/vehicles are hidden.
+	if w.state in ["evacuated","carrier_stowed"]:return Vector2.INF
 	var pos:Vector2=w.get("pos",Vector2(w.cell))
 	return pos if _visible_cell(Vector2i(pos.round())) else Vector2.INF
 
@@ -205,11 +210,69 @@ func clear_discovery() -> void:
 	_discovered.clear()
 	_sweep = 0.0
 
+# PC manual p43: a discovered recharge seam is a map tile of its own.
+# This is not a scanner contact; before discovery only a real scan can mark it.
+const KNOWN_RECHARGE_INK:=Color("#e8cd56")
+
+func _known_recharge_box(cell:Vector2i)->Rect2:
+	if not visible or sim==null or not layout.has_area() or not _visible_cell(cell) or not sim.recharge_cells.has(cell):return Rect2()
+	var unit:=layout.size.x/float(sim.width)
+	return Rect2(layout.position+Vector2(cell)*unit,Vector2.ONE*unit).intersection(MAP_AREA)
+
+func _known_recharge_hint(cell:Vector2i)->String:
+	if not sim is Simulation or not sim.battery_mode:return "Зарядная жила"
+	# A reservation, the outward journey and charging itself are not a receipt.
+	for w in sim.workers:
+		if w.target!=cell:continue
+		match w.state:
+			"battery_pickup":return "Зарядная жила · шахтёр идёт за разряженным кристаллом"
+			"recharge_deliver":return "Зарядная жила · кристалл несут к жиле"
+			"recharging":return "Зарядная жила · идёт зарядка"
+			"recharge_return":return "Зарядная жила · заряженный кристалл несут на склад"
+	return "Зарядная жила · на складе разряженных: %d"%sim.discharged_crystals
+
 const CUT_SEAM_INK:=Color("#e7c792")
 const CUT_SEAM_FACE:=Color("#806383")
 
 func _cuttable_seam(cell:Vector2i)->bool:
 	return _visible_cell(cell) and sim.cells[cell] in ["wall","dirt"] and not sim.reinforced_walls.has(cell)
+
+# Draw from live, powered sources, not from already surveyed cells.
+# Positions are radar-local; no marks are attached to the main world.
+const SWEEP_DOT_RADIUS:=0.72
+func _survey_sweeps()->Array[Dictionary]:
+	var rings:Array[Dictionary]=[]
+	if not visible or _tracking or not (sim is Simulation) or not sim.resource_priority.has("station_survey"):return rings
+	var pulse:=posmod(int(sim.elapsed_ticks),Simulation.FIELD_SURVEY_CYCLE_TICKS)
+	if pulse==0:return rings
+	var phase:=float(pulse)/float(Simulation.FIELD_SURVEY_CYCLE_TICKS)
+	var unit:=layout.size.x/float(sim.width)
+	var clip:=layout.intersection(MAP_AREA).grow(-SWEEP_DOT_RADIUS)
+	if unit<=0. or not clip.has_area():return rings
+	for p:Vector2i in sim.structures:
+		var r:int=sim.geology_radius(p)
+		if r>0 and _visible_cell(p):_append_sweep(rings,Vector2(p),r,phase,unit,clip)
+	if sim.resource_priority.station_survey.has("mobile"):
+		for i in sim.workers.size():
+			var r:int=sim._field_survey_radius(sim.workers[i])
+			if r>0:
+				var pos:=_worker_position(i)
+				if pos.is_finite():_append_sweep(rings,pos,r,phase,unit,clip)
+	if sim.resource_priority.station_survey.get("parked",false):
+		for p:Vector2i in sim.parked_vehicles:
+			var r:int=sim.parked_survey_radius(p)
+			if r>0:_append_sweep(rings,Vector2(p),r,phase,unit,clip)
+	return rings
+
+func _append_sweep(rings:Array[Dictionary],pos:Vector2,reach:int,phase:float,unit:float,clip:Rect2)->void:
+	var radius:=float(reach)*phase*unit
+	var center:=_map_point(pos)
+	var dots:=PackedVector2Array()
+	var count:=clampi(ceili(TAU*radius/3.5),12,84)
+	for k in count:
+		var dot:=center+Vector2.from_angle(TAU*float(k)/float(count))*radius
+		if clip.has_point(dot):dots.append(dot)
+	if not dots.is_empty():rings.append({"center":center,"radius":radius,"alpha":lerpf(.53,.16,phase),"dots":dots})
 
 func _seam_hatch(box:Rect2)->void:
 	var r:=minf(box.size.x,box.size.y)*.31
@@ -254,16 +317,21 @@ func _paint() -> void:
 	var hq: Variant = sim.get("hq_cell")
 	var recovered: bool = sim.get("recovered_hq") == true
 	for p in sim.cells:
-		if sim.fog_enabled and not sim.revealed.has(p):
-			continue
 		var cell := Rect2(layout.position + Vector2(p)*unit, Vector2.ONE*unit).intersection(MAP_AREA)
 		if not cell.has_area():continue
+		if sim.fog_enabled and not sim.revealed.has(p):
+			var hidden:=_survey_surface(p)
+			if not hidden.is_empty():panel.draw_rect(cell,CHART_COLORS[hidden])
+			continue
 		var tint: Color = color.get(sim.cells[p],Color("#294d36"))
 		if debris is Dictionary and debris.has(p):
 			tint = tint.lerp(Color("#f0af72"),0.22 * float(debris[p]))
 		if _discovered.has(p):
 			tint = tint.lerp(Color("#bbff9a"),clampf(_sweep / 2.2,0.0,1.0) * 0.76)
 		panel.draw_rect(cell, tint)
+		if sim.recharge_cells.has(p):
+			var known_box:=_known_recharge_box(p)
+			if known_box.has_area():panel.draw_rect(known_box,KNOWN_RECHARGE_INK)
 		if _cuttable_seam(p):
 			_seam_hatch(cell)
 			seam_visible=true
@@ -297,6 +365,9 @@ func _paint() -> void:
 			panel.draw_line(center + Vector2.UP * d * 0.55, center + Vector2.DOWN * d * 0.55, marker, 1.4)
 			panel.draw_line(center + Vector2.LEFT * d * 0.55, center + Vector2.RIGHT * d * 0.55, marker, 1.4)
 
+	for ring in _survey_sweeps():
+		var ink:=Color(.67,.89,.82,ring.alpha)
+		for dot:Vector2 in ring.dots:panel.draw_circle(dot,SWEEP_DOT_RADIUS,ink)
 	# Geological scan contacts are metadata; never query hidden cells for terrain here.
 	if sim is Object and sim.has_method("geology_contacts"):
 		var contacts: Dictionary = sim.geology_contacts()
@@ -412,6 +483,7 @@ func _building_label(kind:String)->String:
 
 func _worker_label(index:int)->String:
 	var vehicle:String=sim.workers[index].get("vehicle","")
+	if vehicle=="rapid_rider" and sim.workers[index].get("ferry_passenger",false):return _vehicle_label(vehicle)+" · пассажир"
 	return _vehicle_label(vehicle) if not vehicle.is_empty() else "Шахтёр %d"%(index+1)
 
 func _target_title()->String:
@@ -431,19 +503,25 @@ func _hit_worker(point:Vector2,unit:float)->int:
 			closest=i
 	return closest
 
+func _survey_surface(cell:Vector2i)->String:
+	return sim.surveyed_terrain(cell) if sim is Object and sim.has_method("surveyed_terrain") else ""
+
 func _map_tooltip(point:Vector2)->String:
 	if sim==null or not visible or not MAP_AREA.has_point(point) or not layout.has_point(point):return ""
 	var unit:=layout.size.x/float(sim.width)
 	if unit<=0.:return ""
 	var cell:=Vector2i(((point-layout.position)/unit).floor())
-	if not _visible_cell(cell):return ""
+	if not _visible_cell(cell):
+		var sample:=_survey_surface(cell)
+		return "" if sample.is_empty() else ("По сканеру: скрытая полость" if sample=="cavern" else "По сканеру: "+str(TILE_NAMES.get(sample,"")).to_lower())
 	var worker:=_hit_worker(point,unit)
 	if worker>=0:return _worker_label(worker)
-	if sim.parked_vehicles.has(cell):return _vehicle_label(sim.parked_vehicles[cell].kind)+" · стоянка"
+	if sim.parked_vehicles.has(cell):
+		return _vehicle_label(sim.parked_vehicles[cell].kind)+(" · стоянка · сканер работает" if sim is Simulation and sim.parked_survey_radius(cell)>0 else " · стоянка")
 	if sim.structures.has(cell):
 		var b:Dictionary=sim.structures[cell]
 		return _building_label(b.kind)+(" · в сети" if b.powered else " · без питания")
-	if sim.recharge_cells.has(cell):return "Зарядная жила"
+	if sim.recharge_cells.has(cell):return _known_recharge_hint(cell)
 	if sim.roads.has(cell):return "Энергопуть"+(" · в сети" if sim.roads[cell] else " · без питания")
 	var title:String=str(TILE_NAMES.get(sim.cells[cell],""))
 	if _cuttable_seam(cell):return title+" · можно бурить (1)"

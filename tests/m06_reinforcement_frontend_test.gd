@@ -74,6 +74,7 @@ func go():
 		var count:int=g.sim.workers.size()
 		clock_until("actual recovery victory after cold Continue",func():return g.sim.finished and g.sim.recovered_vehicle,90.)
 		assert(g.sim.workers.size()==count and g.sim.workers.any(func(w):return w.get("recovery_rig",false) and w.get("driver",false) and w.cell==g.sim.base))
+		if "report" in args:await preload("res://tests/support/recovery_report_checks.gd").verify(self,g,"Машина на базе","Водитель вернул Small Digger на базу.")
 		print("M06_REINFORCEMENT_COLD_VICTORY_OK real specialist and driver, physical recovered rig, crew ",count)
 		quit();return
 	assert(false,"required mode")

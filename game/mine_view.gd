@@ -13,11 +13,17 @@ signal crew_box_selected(count: int)
 signal miner_footfall(cell: Vector2i, kind: String)
 signal grinder_footfall(index:int,cell:Vector2i)
 signal pile_command(cell: Vector2i)
+signal specimen_command(cell:Vector2i,kind:String)
+var specimen_picker:Callable
+signal rubble_command(cell: Vector2i)
+signal truck_target_pressed(cell:Vector2i)
+var truck_load_aim:=false
 signal ground_command(cell: Vector2i)
 
 const ShovelStroke := preload("res://game/visual/shovel_stroke.gd")
 const ClassicCrystal := preload("res://game/visual/classic_energy_crystal_art.gd")
 const PcTempo := preload("res://game/pc_tempo.gd")
+const WorkerActivity := preload("res://game/worker_activity.gd")
 const DRIVEABLE := ["small_digger","granite_grinder","small_truck","rapid_rider","hover_scout","tunnel_scout","loader_dozer","cargo_carrier","chrome_crusher","small_laser_cutter","large_laser_cutter"]
 const CHROME_CRUSHER_ART := preload("res://game/visual/chrome_crusher_model.gd")
 const SMALL_CUTTER_ART := preload("res://game/visual/small_laser_cutter_model.gd")
@@ -120,6 +126,7 @@ var industrial_art
 var _engineer_mark := EngineerMark.new()
 var _freezer_pulse_art := FREEZER_PULSE_ART.new()
 var _pusher_pulse_art := FREEZER_PULSE_ART.new(true)
+var _light_guard_pulse_art := FREEZER_PULSE_ART.new(false,true)
 var _freezer_pulses: Dictionary = {}
 var _freeze_shell_art := FREEZE_SHELL_ART.new()
 var _carry_art := CARRY_RESOURCE.new()
@@ -130,9 +137,14 @@ var _miner_walk := MinerWalkArt.new()
 var _grinder_walk:=GrinderWalkArt.new()
 var _miner_task_pose := MinerTaskPose.new()
 var _miner_drill_fx := MinerDrillFX.new()
+# Render-only memory of the last paused drill impact. Resuming at the same
+# five-strikes-per-unit slot does not create a duplicate contact burst.
+var _held_drill_slots:Dictionary={}
 var _rig_cuttings := MinerDrillFX.new()
 var _recharge_art := RechargeArt.new()
 var _recharge_nodes: Dictionary = {}
+var _slug_hole_art:=preload("res://game/visual/slug_hole_art.gd").new()
+var _slug_holes:Dictionary={}
 var _vehicle_upgrade := VehicleUpgrade.new()
 var allow_vehicle_pick := true
 var allow_drill_helper_pick := false
@@ -154,6 +166,10 @@ var _crew_vitals: Dictionary = {}
 var crew_vitals_enabled := false
 var _crew_action_icons:Dictionary={}
 var selected_structure := Vector2i(-1,-1)
+var selected_terrain:=Vector2i(-1,-1)
+var terrain_context_enabled:=false
+var terrain_context_legacy_road:=false
+var _terrain_selector:Node3D
 var single_cell_placement_mode := "":
 	set(value):
 		if single_cell_placement_mode != value:
@@ -173,6 +189,7 @@ var _movement_marks: Array[Node3D] = []
 var _lesson_arrow: Label3D
 var _lesson_beacon: Node3D
 var _pickup_gesture := false
+var _rubble_gesture_miner := -1
 var _right_held := false
 var _right_pan_started := false
 var _right_start := Vector2.ZERO
@@ -181,6 +198,7 @@ var _pick_distance_sq := INF
 var _fence_art := FENCE_ART.new()
 var _fence_shock_art := FENCE_SHOCK_ART.new()
 var _fence_contacts:Dictionary={}
+var _fence_spans:Dictionary={}
 var _brace_art := WALL_BRACE_ART.new()
 var _wall_armor := {}
 var _reinforcing_marks := {}
@@ -219,6 +237,9 @@ var _unknown_generation := -1
 var _auto_frame := true
 var _scroll_zoom_chosen := false
 var _orbit_chosen := false
+var _manual_pan_chosen := false
+# Presentation-only navigation epoch; not gameplay or a save field.
+var camera_navigation_serial:=0
 var _revealed_count := -1
 var _target_center := Vector3.ZERO
 var keep_shore_work_scale := false
@@ -238,6 +259,9 @@ var _wall_cutaway_signature := -1
 var _terrain_cells_snapshot: Dictionary = {}
 var _terrain_reveal_snapshot: Dictionary = {}
 var _terrain_rubble_snapshot: Dictionary = {}
+var _terrain_crystal_snapshot:Dictionary={}
+var _shore_grade_snapshot:Dictionary={}
+var _terrain_ore_snapshot:Dictionary={}
 var _terrain_fog_snapshot := false
 var _terrain_revision := 0
 var terrain := {}
@@ -332,7 +356,9 @@ var animation_paused := false:
 		var changed:=animation_paused!=value
 		animation_paused = value
 		if changed and value:_rig_cuttings.clear()
-var _depot_receipt := preload("res://game/visual/depot_receipt_art.gd").new()
+const DepotReceipt=preload("res://game/visual/depot_receipt_art.gd")
+var _depot_receipt := DepotReceipt.new()
+var _field_store_receipts:Dictionary={}
 var _idle_fallback_time := 0.0
 var miners: Array[Node3D] = []
 var mats := {}
@@ -511,7 +537,7 @@ func _apply_volcanic_geology(tile: MeshInstance3D,kind: String) -> void:
 	if kind not in ["ore","crystal"] and tile.mesh.get_surface_count()>=2:
 		tile.set_surface_override_material(1,_volcanic_materials[1])
 
-func _tile(c: Vector2i, kind: String, neighbors: int, depth := 0):
+func _tile(c: Vector2i, kind: String, neighbors: int, depth := 0, crystal_units:=0, ore_units:=0, grade:=0):
 	_terrain_revision += 1
 	if kind in CURRENTS.LIQUIDS or kinds.get(c,"") in CURRENTS.LIQUIDS:
 		_liquid_dirty = true
@@ -527,7 +553,11 @@ func _tile(c: Vector2i, kind: String, neighbors: int, depth := 0):
 	# A hidden tile has no node or sampled asset: it belongs to the generic rock cap.
 	if kind == "fog": return
 	var n := absi(c.x*751 + c.y*2371 + c.x*c.y*29)
-	var tile: Node3D = cavern_art.tile_with_neighbors(kind,n,neighbors,maxi(depth,1),_frozen_geology and kind == "rubble")
+	var cut_axis:=Vector2i.ZERO
+	if crystal_units in [1,2,3] and last_sim!=null and last_sim.resource_priority.get("graded_hot_seams",false):
+		if c==last_sim.NW_SALVAGE_HOST:cut_axis=last_sim.NW_SALVAGE_LANE.back()-c
+		elif c==last_sim.LAVA_POCKET_CAP:cut_axis=last_sim.LAVA_POCKET_LANE.back()-c
+	var tile: Node3D = cavern_art.tile_with_neighbors(kind,n,neighbors,maxi(depth,1),_frozen_geology and kind == "rubble",crystal_units,ore_units,cut_axis,grade)
 	if _frozen_geology and tile is MeshInstance3D:
 		_apply_frozen_geology(tile,kind)
 	elif _volcanic_geology and tile is MeshInstance3D:
@@ -1363,6 +1393,16 @@ func _sync_monsters(sim):
 					else:
 						if model.has_meta("store_strike_progress"):model.remove_meta("store_strike_progress")
 						_sync_store_hit_flecks(model,-1.)
+					# The expedition uses only the authored anticipation part of the
+					# existing rock pose, at the exact saved fixed-tick progress.
+					# No contact animation is predicted before the simulation hit.
+					var windup:Dictionary=sim.GauntletDiggerContact.windup_view(sim) if creature.den==sim.GauntletDiggerContact.DEN else {}
+					if not windup.is_empty():
+						var toward:Vector2=windup.pos-smooth
+						if toward.length_squared()>.002:model.rotation.y=atan2(-toward.x,-toward.y)
+						_monster_art.pose_store_strike(model,.26*float(windup.ticks)/sim.GauntletDiggerContact.WINDUP_TICKS)
+						model.set_meta("gauntlet_windup_ticks",windup.ticks)
+					elif model.has_meta("gauntlet_windup_ticks"):model.remove_meta("gauntlet_windup_ticks")
 					if creature.has("road_stamp_remaining"):
 						var heading:Vector2i=creature.road_stamp_heading
 						model.rotation.y=atan2(-heading.x,-heading.y)
@@ -1544,6 +1584,10 @@ func announce_freezer_pulse(worker:int,monster:int,clock:float,kind:String="free
 	_clear_freezer_pulse(monster)
 	_freezer_pulses[monster]={"worker":worker,"start":clock,"node":null,"kind":kind}
 
+func announce_light_guard_pulse(worker:int,monster:int,at:Vector2i,clock:float)->void:
+	_clear_freezer_pulse(monster)
+	_freezer_pulses[monster]={"worker":worker,"start":clock,"node":null,"kind":"light_guard","at":at}
+
 func _clear_freezer_pulse(index:int)->void:
 	var pulse:Dictionary=_freezer_pulses.get(index,{})
 	var node:Node3D=pulse.get("node")
@@ -1556,22 +1600,24 @@ func _sync_freezer_pulses(sim)->void:
 		var age:float=sim.elapsed_active_seconds()-pulse.start
 		var worker:int=pulse.worker
 		var monster:Node3D=_monster_models.get(index)
-		if age<0. or age>=FREEZER_PULSE_ART.DURATION or not is_instance_valid(monster) or not monster.visible or worker>=miners.size() or not miners[worker].visible or not sim.workers[worker].vehicle.is_empty():
+		var radiant:bool=pulse.kind=="light_guard"
+		var target_visible:bool=_revealed(sim,pulse.at) if radiant else is_instance_valid(monster) and monster.visible
+		if age<0. or age>=FREEZER_PULSE_ART.DURATION or not target_visible or worker<0 or worker>=miners.size() or not miners[worker].visible or not sim.workers[worker].vehicle.is_empty():
 			_clear_freezer_pulse(index)
 			continue
 		var miner:Node3D=miners[worker]
 		var arm:Node3D=miner.get_node("Suit/ArmRight")
 		var grip:Node3D=arm.get_node("GripRight")
 		var pushing:bool=pulse.kind=="pusher"
-		var art:=_pusher_pulse_art if pushing else _freezer_pulse_art
-		var tool:=grip.get_node_or_null("PusherTool" if pushing else "FreezerTool") as Node3D
+		var art:=_light_guard_pulse_art if radiant else _pusher_pulse_art if pushing else _freezer_pulse_art
+		var tool:=grip.get_node_or_null("LightGuardTool" if radiant else "PusherTool" if pushing else "FreezerTool") as Node3D
 		if tool==null:
 			tool=_miner_tools.tool(pulse.kind)
 			grip.add_child(tool)
 		for other in grip.get_children():
-			if other is Node3D and other!=tool and other.name in ["DrillTool","HammerTool","ShovelTool","FreezerTool","PusherTool"]:other.hide()
+			if other is Node3D and other!=tool and other.name in ["DrillTool","HammerTool","ShovelTool","FreezerTool","PusherTool","LightGuardTool"]:other.hide()
 		tool.show()
-		var target:=to_local(monster.get_node("Body").global_position)+Vector3.UP*.13
+		var target:=Vector3(pulse.at.x,.55,pulse.at.y) if radiant else to_local(monster.get_node("Body").global_position)+Vector3.UP*.13
 		var heading:=target-miner.position
 		if Vector2(heading.x,heading.z).length_squared()>.001:
 			miner.rotation.y=atan2(-heading.x,-heading.z)
@@ -1579,8 +1625,31 @@ func _sync_freezer_pulses(sim)->void:
 		if pulse.node==null:
 			pulse.node=art.create()
 			add_child(pulse.node)
-		var origin:=to_local(tool.to_global(Vector3(.014,.244,-.006)))
+		var origin:=to_local(tool.to_global(Vector3(0,.125,0) if radiant else Vector3(.014,.244,-.006)))
 		art.pose(pulse.node,origin,target,age)
+
+func _span_tip(at:Vector2i,other:Vector2i)->Vector3:
+	var root:Node3D=buildings[at].node
+	var toward:=Vector3(other.x-at.x,0,other.y-at.y).normalized()
+	if buildings[at].kind!="energy_fence":return to_local(root.global_position+toward*.35+Vector3.UP*.44)
+	var a:=root.to_global(Vector3(-.326,.44,0));var b:=root.to_global(Vector3(.326,.44,0))
+	return to_local(b if (b-a).dot(toward)>0 else a)
+
+func _sync_fence_spans(sim)->void:
+	var seen:Dictionary={}
+	if sim is Object and sim.has_method("fence_gap_endpoints") and sim.resource_priority.has("fence_spans"):
+		for at:Vector2i in buildings:
+			if buildings[at].kind!="energy_fence" or not buildings[at].powered:continue
+			for dir:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+				var gap:=at+dir;var far:=gap+dir;var axis:=dir.abs()
+				if not buildings.has(far) or not _revealed(sim,at) or not _revealed(sim,gap) or not _revealed(sim,far):continue
+				var ends:Array=sim.fence_gap_endpoints(gap,axis)
+				if ends.is_empty() or ends[0]!=at:continue
+				var key:=Vector3i(gap.x,gap.y,axis.x);seen[key]=true
+				if not _fence_spans.has(key):
+					var node:=_fence_art.field_span(_span_tip(at,far),_span_tip(far,at));add_child(node);_fence_spans[key]=node
+	for key in _fence_spans.keys():
+		if not seen.has(key):_fence_spans[key].hide();_fence_spans[key].queue_free();_fence_spans.erase(key)
 
 func _sync_fence_contact(index:int,model:Node3D,creature:Dictionary,clock:float,kind:String,frozen:bool)->void:
 	var entry:Dictionary=_fence_contacts.get(index,{})
@@ -1651,7 +1720,11 @@ func _sync_lava_den_pose(sim,model:Node3D,creature:Dictionary,position_2d:Vector
 	var splash_age:=-1.
 	var state:String=creature.get("state","gone")
 	var liquid:bool=sim.cells.get(den,"")=="lava" and sim.cells.get(Vector2i(roundi(position_2d.x),roundi(position_2d.y)),"")=="lava"
-	if liquid and state=="warning":
+	if state=="sleeping":
+		curl=1. # Curled up on dry ground: no molten splash.
+	elif not liquid and creature.get("den") in sim.EAST_LAVA_SLEEPERS and sim.resource_priority.get("eastern_lava_chamber",false) and state=="warning":
+		curl=smoothstep(0.,sim.EAST_LAVA_RISE_SECONDS,float(creature.warning))
+	elif liquid and state=="warning":
 		var remaining:=maxf(0.,float(creature.get("warning",0.)))
 		curl=smoothstep(0.,1.35,remaining)
 		splash_age=1.35-remaining
@@ -1883,13 +1956,14 @@ func announce_breakthrough(sim, cell: Vector2i) -> void:
 	if _high(old_kind) and _revealed(sim,cell):
 		_add_rockfall(sim,cell,old_kind,_wall_height(cell))
 
-func announce_seam_material(seam: Vector2i, floor_cell: Vector2i) -> void:
+func announce_seam_material(seam: Vector2i, floor_cell: Vector2i, material:="ore") -> void:
 	var direction := Vector2(floor_cell-seam).normalized()
 	var source := Vector3(seam.x + direction.x*0.52,0.82,seam.y + direction.y*0.52)
 	var landing := Vector3(floor_cell.x,0.10,floor_cell.y)
 	var now := _collapse_clock(last_sim)
-	var burst := _collapse_art.burst(source,landing,absi(hash([seam,floor_cell,now])),"seam","wall")
-	burst.name = "SeamMaterialChips"
+	var burst := _collapse_art.burst(source,landing,absi(hash([seam,floor_cell,now])),"seam","crystal" if material=="crystal" else "wall")
+	burst.name = "CrystalSeamMaterialChips" if material=="crystal" else "SeamMaterialChips"
+	if material=="crystal":burst.set_meta("staged_crystal_yield",true)
 	add_child(burst)
 	_collapse_bursts.append({"node":burst,"start":now,"cell":floor_cell})
 
@@ -1904,7 +1978,8 @@ func _remove_wall_stress(c: Vector2i) -> void:
 
 func _sync_wall_stress(sim) -> void:
 	var live := {}
-	for w in sim.workers:
+	for i in sim.workers.size():
+		var w:Dictionary=sim.workers[i]
 		if w.state!="digging" or not w.path.is_empty() or float(w.get("stun",0.))>0.: continue
 		var c: Vector2i=w.target
 		if not _revealed(sim,c) or not _high(kinds.get(c,"")) or not _revealed(sim,w.cell): continue
@@ -1913,7 +1988,12 @@ func _sync_wall_stress(sim) -> void:
 		var delta := Vector2(w.cell-c)
 		var dir := Vector3(signf(delta.x),0,0) if absf(delta.x)>absf(delta.y) else Vector3(0,0,signf(delta.y))
 		if dir==Vector3.ZERO: continue
-		if not live.has(c) or strength>float(live[c].stress):live[c]={"stress":strength,"dir":dir}
+		var active:bool=not _selected_driller_is_held(sim,i)
+		# Retain the already-earned static crack. Only flying wall grit stops
+		# when this is the sole held worker; another drill or hazard owns it.
+		if not live.has(c) or strength>float(live[c].stress):
+			live[c]={"stress":strength,"dir":dir,"active":active or live.get(c,{}).get("active",false)}
+		elif active:live[c]["active"]=true
 	for c in sim.collapse_sources:
 		var record: Dictionary=sim.collapse_sources[c]
 		if not record.warning or not _high(kinds.get(c,"")) or not _revealed(sim,c): continue
@@ -1928,8 +2008,10 @@ func _sync_wall_stress(sim) -> void:
 		var delta:Vector2i=actor.den-c
 		var age:=1.-clampf(float(actor.warning)/sim.ROCK_EMERGE_SECONDS,0.,1.)
 		var stress:=smoothstep(.02,.45,age)*(1.-smoothstep(.75,1.,age))
-		if stress>.012 and (not live.has(c) or stress>float(live[c].stress)):
-			live[c]={"stress":stress,"dir":Vector3(delta.x,0.,delta.y)}
+		if stress>.012:
+			if not live.has(c) or stress>float(live[c].stress):
+				live[c]={"stress":stress,"dir":Vector3(delta.x,0.,delta.y)}
+			else:live[c]["active"]=true
 	for c in _wall_stress.keys():
 		if not live.has(c) or terrain.get(c)!=_wall_stress[c].tile: _remove_wall_stress(c)
 	var clock := _collapse_clock(sim)
@@ -1949,7 +2031,10 @@ func _sync_wall_stress(sim) -> void:
 		var current: Dictionary=_wall_stress[c]
 		current.mat.set_shader_parameter("stress",live[c].stress)
 		current.mat.set_shader_parameter("outward",live[c].dir)
-		_collapse_art.pose_warning(current.grit,c,live[c].dir,_wall_height(c),live[c].stress,clock)
+		if live[c].get("active",true):
+			current.grit.show()
+			_collapse_art.pose_warning(current.grit,c,live[c].dir,_wall_height(c),live[c].stress,clock)
+		else:current.grit.hide()
 
 func _sync_collapse(sim) -> void:
 	_sync_wall_stress(sim)
@@ -2663,7 +2748,9 @@ func _sync_building(c: Vector2i, kind: String, on: bool, level := 1):
 	var refinery := kind=="ore_refinery" and data.has("refinery_facing")
 	var super_pad:=kind=="super_teleport" and data.has("super_facing")
 	var workshop:=kind=="upgrade_station" and data.has("workshop_facing")
-	if full_power:
+	if kind=="tool_store" and data.has("field_store_front"):
+		facing=data.field_store_front
+	elif full_power:
 		facing=data.full_power_facing
 	elif workshop:
 		facing=data.workshop_facing
@@ -2719,6 +2806,7 @@ func _sync_building(c: Vector2i, kind: String, on: bool, level := 1):
 		if kind in ["tool_store","power_station","support_station","geological_center","ore_refinery","super_teleport","energy_fence"] or full_power: previous.node.hide()
 		previous.node.queue_free()
 	var node := _structure(c,kind,on,level,facing,oriented,geo,refinery,super_pad,workshop,full_power)
+	if kind=="tool_store" and data.has("field_store_front"):node.rotation.y=atan2(float(facing.x),float(facing.y))
 	if plant:
 		var model := node.get_child(0) as Node3D
 		model.position -= Vector3(facing.x,0,facing.y)
@@ -3171,24 +3259,47 @@ func _sync_static_terrain(sim, fresh: bool) -> bool:
 	var fog: bool = "fog_enabled" in sim and sim.fog_enabled
 	var revealed: Dictionary = sim.revealed if fog and "revealed" in sim else {}
 	var rubble_layers: Dictionary = sim.rubble_depth if "rubble_depth" in sim else {}
+	# Track only material explicitly staged in this expedition. No actor,
+	# readout, reserve or variant is created behind unexplored fog.
+	var crystal_layers:Dictionary={}
+	var ore_layers:Dictionary={}
+	var shore:Dictionary={}
+	if sim.resource_priority.get("uneven_shore",false):
+		for c:Vector2i in CAVERN_ART.Shore.CELLS:
+			if _revealed(sim,c) and not sim.roads.has(c):shore[c]=sim.shore_grade(c)
+	for c:Vector2i in sim.staged_seams:
+		if not _revealed(sim,c):continue
+		var mineral:String=sim.staged_seam_material(c)
+		var left:int=sim.staged_seam_remaining(c)
+		if left<=0 or terrain_cells.get(c)!=mineral:continue
+		if mineral=="crystal":crystal_layers[c]=left
+		elif mineral=="ore":ore_layers[c]=left
 	# Tile inputs are scalar values, so shallow copies capture in-place sim
 	# edits without retaining mutable dictionaries by reference.
 	if (not fresh and fog == _terrain_fog_snapshot and terrain_cells == _terrain_cells_snapshot
-			and revealed == _terrain_reveal_snapshot and rubble_layers == _terrain_rubble_snapshot):
+			and revealed == _terrain_reveal_snapshot and rubble_layers == _terrain_rubble_snapshot and crystal_layers==_terrain_crystal_snapshot and ore_layers==_terrain_ore_snapshot and shore==_shore_grade_snapshot):
 		return false
 	_terrain_fog_snapshot = fog
 	_terrain_cells_snapshot = terrain_cells.duplicate()
 	_terrain_reveal_snapshot = revealed.duplicate()
 	_terrain_rubble_snapshot = rubble_layers.duplicate()
+	var old_crystal_layers:=_terrain_crystal_snapshot
+	var old_shore:=_shore_grade_snapshot
+	_shore_grade_snapshot=shore
+	var old_ore_layers:=_terrain_ore_snapshot
+	_terrain_ore_snapshot=ore_layers
+	_terrain_crystal_snapshot=crystal_layers
 	for c in sim.cells:
 		var shown := _visible_kind(sim,c)
 		var neighbors := _tile_neighbors(sim,c,shown)
 		var previous: String = kinds.get(c,"")
 		var old_depth: int = _rubble_tiers.get(c,0)
 		var depth := clampi(int(rubble_layers.get(c,1)),1,3) if shown == "rubble" else 0
-		if previous != shown or topology.get(c,0) != neighbors or old_depth != depth:
+		var crystal_units:int=crystal_layers.get(c,0)
+		var ore_units:int=ore_layers.get(c,0)
+		if previous != shown or topology.get(c,0) != neighbors or old_depth != depth or int(old_crystal_layers.get(c,0))!=crystal_units or int(old_ore_layers.get(c,0))!=ore_units or old_shore.get(c,0)!=shore.get(c,0):
 			var fall_height := _wall_height(c)
-			_tile(c,shown,neighbors,depth)
+			_tile(c,shown,neighbors,depth,crystal_units,ore_units,shore.get(c,0))
 			if not fresh and previous not in ["","fog"] and not _ceiling_bursts.has(c) and (depth > old_depth or (_high(previous) and shown in ["floor","rubble"])):
 				# A broken path emits ground-level metal fragments, not a
 				# second rockfall from the ceiling.
@@ -3197,7 +3308,14 @@ func _sync_static_terrain(sim, fresh: bool) -> bool:
 	return true
 
 
-func announce_depot_crystal_receipt() -> void:
+func announce_depot_crystal_receipt(at:=Vector2i(-1,-1)) -> void:
+	if last_sim!=null and at!=Vector2i(-1,-1):
+		# An oriented field depot retains its own physical intake even when
+		# it becomes the primary store. The old centre-based effect is not it.
+		if last_sim.structures.get(at,{}).has("field_store_front"):
+			if not _field_store_receipts.has(at):_field_store_receipts[at]=DepotReceipt.new()
+			_field_store_receipts[at].trigger();return
+		if at!=last_sim.base:return
 	_depot_receipt.trigger()
 
 func _record_pedestrian_route(index:int,from:Vector2,to:Vector2)->void:
@@ -3264,6 +3382,8 @@ func render(sim, frame_delta: float = -1.0):
 			old.queue_free()
 		_full_power_sites.clear()
 		_depot_receipt.reset()
+		for receipt in _field_store_receipts.values():receipt.reset()
+		_field_store_receipts.clear()
 		for device in _sonic_devices.values(): device.queue_free()
 		_sonic_devices.clear()
 		last_sim = sim
@@ -3298,6 +3418,8 @@ func render(sim, frame_delta: float = -1.0):
 		buildings.clear()
 		for seam in _recharge_nodes.values(): seam.queue_free()
 		_recharge_nodes.clear()
+		for pit in _slug_holes.values():pit.queue_free()
+		_slug_holes.clear()
 		for tag in _damage_markers.values(): tag.queue_free()
 		_damage_markers.clear()
 		for cell in _repair_jobs.keys(): _remove_repair_job(cell)
@@ -3311,6 +3433,7 @@ func render(sim, frame_delta: float = -1.0):
 		for m in miners: m.queue_free()
 		fleets.clear()
 		_miner_drill_fx.clear()
+		_held_drill_slots.clear()
 		_rig_cuttings.clear()
 		_clear_unclaimed_carrier()
 		for c in parked.keys(): _remove_parked_vehicle(c)
@@ -3345,6 +3468,7 @@ func render(sim, frame_delta: float = -1.0):
 	_sync_building_assembly(sim)
 	_sync_repair_jobs(sim)
 	_sync_recharge_seams(sim)
+	_sync_exposed_slug_holes(sim)
 	_sync_erosion(sim)
 	_sync_rescue(sim)
 	_sync_spiders(sim)
@@ -3386,16 +3510,13 @@ func render(sim, frame_delta: float = -1.0):
 	var apron_owners: Dictionary = sim.geology_apron_owners(sim.structures,sim.construction_sites)
 	var construction_spots:=_sync_construction_spots(sim)
 	var assembly_clearance:=_sync_assembly_clearance(sim,animation_time)
-	# On Continue there is no previous visual rig. A revealed store with
-	# multiple idle walkers at its exact centre legitimately needs deck slots;
-	# initial spawn tiles elsewhere are not treated as prior deliveries.
-	var restored_deck_cluster:=false
-	if fresh and sim.elapsed_ticks>0 and buildings.has(sim.base) and _revealed(sim,sim.base):
-		var occupants:=0
-		for candidate in sim.workers:
-			if candidate.vehicle.is_empty() and candidate.cell==sim.base and candidate.state=="idle":
-				occupants+=1
-		restored_deck_cluster=occupants>=2
+	# On Continue there is no previous visual rig. One idle pedestrian at
+	# an ordinary store needs the same open deck as a group; otherwise the
+	# real housing occludes the body and its ordinary depth-tested pick.
+	# Modern oriented stores keep their actual neighbouring door.
+	var legacy_depot_deck:bool=not sim.structures.get(sim.base,{}).has("field_store_front")
+	var visible_legacy_depot:bool=legacy_depot_deck and buildings.has(sim.base) and _revealed(sim,sim.base) and sim.structures.get(sim.base,{}).get("kind","")=="tool_store"
+	var restored_deck_stop:bool=visible_legacy_depot and fresh and sim.elapsed_ticks>0
 	for i in range(sim.workers.size()):
 		var worker: Dictionary = sim.workers[i]
 		var cell: Vector2i = worker.cell
@@ -3428,6 +3549,8 @@ func render(sim, frame_delta: float = -1.0):
 			var offset := smooth-Vector2(walk_cell)
 			# Feet/vehicle tires rise onto the slab rather than sinking into it.
 			p.y=.087*(1.0-smoothstep(.35,.48,maxf(absf(offset.x),absf(offset.y))))
+		elif _shore_grade_snapshot.has(walk_cell) and not _stowed(i):
+			p.y=CAVERN_ART.Shore.height(_shore_grade_snapshot[walk_cell],smooth-Vector2(walk_cell))
 		elif worker.vehicle.is_empty() and not _stowed(i) and kinds.get(walk_cell)=="rubble" and not sim.roads.has(walk_cell) and not sim.structures.has(walk_cell) and not sim.construction_sites.has(walk_cell):
 			var rubble_tile:=terrain.get(walk_cell) as MeshInstance3D
 			if rubble_tile!=null and rubble_tile.visible:
@@ -3442,7 +3565,12 @@ func render(sim, frame_delta: float = -1.0):
 		# Continue during belt training must not bury the worker in the store.
 		var getting_tool:bool=worker.state in ["fetching_tool","upgrading_belt"] and worker.target==sim.base
 		var docked:bool=i<miners.size() and miners[i].has_meta(&"depot_berth")
-		var restore_stop:bool=restored_deck_cluster and dock_distance<.002 and worker.state=="idle"
+		var restore_stop:bool=restored_deck_stop and dock_distance<.002 and worker.state=="idle"
+		# An ordinary right-click walk to the store is also a real arrival
+		# on its existing landing. Blend the same approach offset while the
+		# miner walks; if the display skipped the last moving frame, a
+		# recorded physical foot segment still establishes the landing.
+		var walking_to_depot:bool=visible_legacy_depot and ((worker.state=="direct_move" and worker.target==sim.base) or (worker.state=="idle" and dock_distance<.002 and pedestrian_routes.has(i)))
 		# An adjacent building foundation can lie inside the store's visual
 		# landing radius. Blend out that deck offset as actual construction
 		# carriers reach their own worksite, even when only one is delivering.
@@ -3452,9 +3580,24 @@ func render(sim, frame_delta: float = -1.0):
 		var supply_site:Vector2i=worker.get("supply_site",Vector2i(-1,-1))
 		if worker.vehicle.is_empty() and sim.construction_sites.has(supply_site) and _revealed(sim,supply_site):
 			site_amount=maxf(site_amount,1.-smoothstep(.10,.73,smooth.distance_to(Vector2(supply_site))))
-		var deck_amount:=1.-site_amount
+		var intake_anchor:=Vector2i(-1,-1)
+		var intake_stop:=Vector3.INF
+		if worker.vehicle.is_empty() and "resource_priority" in sim and sim.resource_priority.get("field_crystal_intake",false):
+			var plant_cargo:bool=returning and worker.cargo=="crystal" and not worker.get("refund_crystals",0)
+			var end:Vector2i=worker.path.back() if plant_cargo and not worker.path.is_empty() else cell
+			var plant:Dictionary=sim.structures.get(end,{})
+			if (plant_cargo or worker.has("intake_landing")) and plant.get("kind","")=="power_station" and _revealed(sim,end) and not plant.has("full_power_facing") and not plant.has("plant_facing"):
+				intake_anchor=end
+				var intake_berth:Vector2i=worker.get("intake_landing",Vector2i(-1,0))
+				var side:=Vector2i.DOWN
+				if intake_berth.x>=0:side=sim.DIRECTIONS[intake_berth.x]
+				elif plant_cargo and not worker.path.is_empty():
+					var from:Vector2i=worker.path[-2] if worker.path.size()>1 else cell
+					side=from-end
+				intake_stop=_intake_landing_pose(worker,end,side,intake_berth.y,p.y)
+		var deck_amount:=0. if intake_anchor!=Vector2i(-1,-1) else 1.-site_amount
 		var berth:=-1
-		if worker.vehicle.is_empty() and dock_distance<1.38 and deck_amount>.001 and (returning or getting_tool or docked or restore_stop):
+		if legacy_depot_deck and worker.vehicle.is_empty() and dock_distance<1.38 and deck_amount>.001 and (returning or getting_tool or docked or restore_stop or walking_to_depot):
 			berth=_depot_berth(i)
 			var stop:=_depot_berth_point(berth)
 			var lift:=1.0-smoothstep(.15,.80,dock_distance)
@@ -3469,6 +3612,7 @@ func render(sim, frame_delta: float = -1.0):
 		elif docked:
 			miners[i].remove_meta("foot_dock")
 			miners[i].remove_meta(&"depot_berth")
+		if intake_stop.is_finite():p=intake_stop
 		var nominal:=p
 		if not work_spot.is_empty():
 			p+=Vector3(work_spot.shift)
@@ -3536,6 +3680,9 @@ func render(sim, frame_delta: float = -1.0):
 				if engine!=null: engine.visible=bool(worker.get("engine_upgraded",false))
 		if stowed:
 			continue
+		if not driver and _selected_driller_is_held(sim,i):
+			_pose_held_driller(sim,i,miner,suit,worker)
+			continue
 		var horizontal := Vector2(movement.x,movement.z)
 		var motion:Dictionary=vehicle_routes.get(i,{})
 		var road_travel:=float(motion.get("distance",0.)) if not animation_paused and motion.get("kind","")==vehicle else 0.
@@ -3571,8 +3718,10 @@ func render(sim, frame_delta: float = -1.0):
 		var manual_reach:=_manual_drop_reach(i,worker,animation_time)
 		var fetching := not driver and miner.visible and _depot_pickup_active(sim,worker)
 		if fetching:
-			# The open front of the current Tool Store faces +Z.
-			miner.rotation.y = PI
+			# Legacy store deck faces +Z; an oriented primary is served from
+			# its actual neighbouring door, with no slide into the building.
+			var to_store:=Vector2(worker.target-worker.cell)
+			miner.rotation.y=atan2(to_store.x,to_store.y) if to_store.length_squared()>0.0 else PI
 			var pickup := float(worker.progress)
 			manual_reach = maxf(manual_reach,.82*smoothstep(0.0,.38,pickup)*(1.0-smoothstep(.55,1.0,pickup)))
 		if not driver and worker.state == "blasting" and worker.path.is_empty() and _revealed(sim,worker.target):
@@ -3590,9 +3739,15 @@ func render(sim, frame_delta: float = -1.0):
 		var hand_drill := breather<0. and _hand_drill_active(sim,miner,worker,driver)
 		var hand_repair: bool = not driver and miner.visible and worker.state=="repairing" and worker.path.is_empty() and float(worker.get("stun",0.))<=0. and _repair_jobs.has(worker.target)
 		var hand_hammer: bool = not driver and miner.visible and worker.state=="reinforcing" and worker.path.is_empty() and float(worker.get("stun",0.))<=0. and worker.cargo.is_empty() and _revealed(sim,worker.target) and _high(kinds.get(worker.target,""))
-		var hand_shovel: bool = breather<0. and not driver and miner.visible and worker.state=="digging" and worker.path.is_empty() and float(worker.get("stun",0.))<=0. and worker.cargo.is_empty() and _revealed(sim,worker.target) and kinds.get(worker.target,"")=="rubble"
+		var hand_shovel: bool = breather<0. and not driver and miner.visible and (worker.state=="patching_erosion" or (worker.state=="digging" and kinds.get(worker.target,"")=="rubble")) and worker.path.is_empty() and float(worker.get("stun",0.))<=0. and worker.cargo.is_empty() and _revealed(sim,worker.target)
 		var drill_phase: float = sim.hand_drill_stroke(worker) if hand_drill and sim.has_method("hand_drill_stroke") else float(worker.get("progress",0.0))
-		var work_pose := _miner_task_pose.sample(miner,worker,sim.base,0.0 if animation_paused else frame_dt,
+		var pose_depot:Vector2i=sim.base
+		if not legacy_depot_deck:
+			pose_depot=sim.base+Vector2i(sim.structures[sim.base].field_store_front)
+			var served:Dictionary=sim.structures.get(worker.get("field_store_receipt",sim.base),{})
+			if worker.state=="hauling" and served.has("field_store_front"):
+				pose_depot=Vector2i(worker.get("field_store_receipt",sim.base))+Vector2i(served.field_store_front)
+		var work_pose := _miner_task_pose.sample(miner,worker,pose_depot,0.0 if animation_paused else frame_dt,
 			not driver,maxf(_construction_setdown_amount(worker),manual_reach))
 		_miner_task_pose.body(suit,work_pose.reach)
 
@@ -3721,8 +3876,12 @@ func render(sim, frame_delta: float = -1.0):
 			_reanchor_held_items(miner)
 		else:
 			_miner_task_pose.reset_shoulders(suit)
-		if hand_drill and _emit_hand_drill(i,miner,suit,worker,drill_phase,frame_dt):
-			working_drills[i] = true
+		if not hand_drill:_held_drill_slots.erase(i)
+		var held_slot:Dictionary=_held_drill_slots.get(i,{})
+		var waiting_for_strike:bool=not held_slot.is_empty() and held_slot.cell==worker.target and floori(drill_phase*MinerDrillFX.STRIKES)<=int(held_slot.slot)
+		if hand_drill and not waiting_for_strike:
+			_held_drill_slots.erase(i)
+			if _emit_hand_drill(i,miner,suit,worker,drill_phase,frame_dt):working_drills[i]=true
 		_miner_walk.idle_helmet_check(suit,waiting and worker.get("cargo","").is_empty(),miner.visible and i != selected_miner,
 			i,0.0 if animation_paused else frame_dt)
 		var offsets:=_miner_walk.take_contact_offsets(suit)
@@ -3738,12 +3897,20 @@ func render(sim, frame_delta: float = -1.0):
 	_sync_support_service(sim)
 	_sync_rock_miner_tosses(sim)
 	_sync_freezer_pulses(sim)
+	if not legacy_depot_deck and _depot_receipt.needs_frame():_depot_receipt.reset()
 	if _depot_receipt.needs_frame():
 		var depot: Node3D = buildings.get(sim.base,{}).get("node")
 		var intake: MeshInstance3D
 		if depot != null and depot.get_child_count() > 0 and _revealed(sim,sim.base):
 			intake = depot.get_child(0) as MeshInstance3D
 		_depot_receipt.update(intake,0.0 if animation_paused else frame_dt)
+	for at:Vector2i in _field_store_receipts.keys():
+		var lamp=_field_store_receipts[at];var station:Node3D=buildings.get(at,{}).get("node")
+		if not lamp.needs_frame() or not is_instance_valid(station) or not _revealed(sim,at):
+			lamp.reset();_field_store_receipts.erase(at);continue
+		var intake:=station.get_child(0) as MeshInstance3D if station.get_child_count()>0 else null
+		lamp.update(intake,0.0 if animation_paused else frame_dt)
+
 	_miner_drill_fx.retain(working_drills)
 	_rig_cuttings.retain(cutting_rigs)
 	_sync_land_vehicle_arrivals(sim,animation_time)
@@ -3754,6 +3921,7 @@ func render(sim, frame_delta: float = -1.0):
 	if sim.finished or sim.failed:_clear_field_impulses()
 	else:_sync_field_impulses(animation_time)
 	_sync_workshop_hoists(sim)
+	_sync_fence_spans(sim)
 	for c in buildings:
 		var entry:Dictionary=buildings[c]
 		if entry.get("full_power",false) and is_instance_valid(entry.mechanism):
@@ -3776,6 +3944,7 @@ func render(sim, frame_delta: float = -1.0):
 		_emit_miner_footfall(sim,contact.at,contact.suit,contact.cell)
 	_sync_vehicle_selector()
 	_sync_structure_selector()
+	_sync_terrain_selector()
 	_sync_miner_orders(sim)
 	_sync_collapse(sim)
 	_sync_ceiling(sim)
@@ -3823,6 +3992,8 @@ func _crew_action_key(sim,w:Dictionary,index:=-1)->String:
 	var cargo:String=w.get("cargo","")
 	if cargo in ["ore","crystal","stud","discharged"]:return _crew_cargo_icon(cargo)
 	if state in ["collecting","hauling","cargo_waiting"]:return _crew_cargo_icon(w.get("pile_kind",""))
+	if state in ["collect_quarry_kit","return_quarry_kit"]:return "tool_store"
+	if state=="carry_quarry_kit":return "dynamite"
 	if state in ["moving","digging","blasting"]:
 		if sim.blast_cells.has(w.target) or state=="blasting":return "dynamite"
 		return "crew_shovel" if sim.cells.get(w.target,"")=="rubble" else "dig"
@@ -3836,6 +4007,7 @@ func _crew_action_key(sim,w:Dictionary,index:=-1)->String:
 			"spanner":return "crew_spanner"
 			"freezer":return "crew_freezer"
 			"pusher":return "crew_pusher"
+			"light_guard":return "crew_light_guard"
 		return "tool_store"
 	if state.begins_with("training_"):return "upgrade"
 	if state=="upgrading_belt":return "upgrade"
@@ -4064,6 +4236,19 @@ func _stock_box(root:Node3D,label:String,at:Vector3,extent:Vector3,material:Mate
 	block.position=at
 	root.add_child(block)
 
+func _sync_exposed_slug_holes(sim)->void:
+	var sites:Array=[]
+	if "resource_priority" in sim and sim.resource_priority.has("basics_exposed_holes"):
+		for c in sim.stock_slug.get("dens",[]):
+			if sim.exposed_slug_hole(c):sites.append(c)
+	for c in _slug_holes.keys():
+		if c not in sites:
+			_slug_holes[c].queue_free();_slug_holes.erase(c)
+	for c in sites:
+		if _slug_holes.has(c):continue
+		var pit:=_slug_hole_art.create(c);pit.position=Vector3(c.x,0,c.y)
+		add_child(pit);_slug_holes[c]=pit
+
 func _sync_recharge_seams(sim) -> void:
 	var locations: Array = sim.recharge_cells if "battery_mode" in sim and sim.battery_mode else []
 	for c in _recharge_nodes.keys():
@@ -4116,6 +4301,20 @@ func _sync_vehicle_selector() -> void:
 	_vehicle_selector.rotation.y = rig.global_rotation.y
 	_vehicle_selector.scale = Vector3(span.x + 0.18,1.0,span.z + 0.15)
 	_vehicle_selector.show()
+
+func set_terrain_selection(cell:Vector2i)->void:
+	selected_terrain=cell
+	_sync_terrain_selector()
+
+func _sync_terrain_selector()->void:
+	if view_mode!="top" or last_sim==null or not kinds.has(selected_terrain) or not _revealed(last_sim,selected_terrain):
+		if is_instance_valid(_terrain_selector):_terrain_selector.hide()
+		return
+	if not is_instance_valid(_terrain_selector):
+		_terrain_selector=_frame("79bfff")
+		_terrain_selector.name="TerrainCardSelection"
+	_terrain_selector.position=Vector3(selected_terrain.x,_marker_height(selected_terrain)+.015,selected_terrain.y)
+	_terrain_selector.show()
 
 func _sync_structure_selector() -> void:
 	if view_mode != "top" or (not buildings.has(selected_structure) and not roads.has(selected_structure)):
@@ -4302,9 +4501,37 @@ func _walk_hands_free(miner: Node3D, suit: Node3D, worker: Dictionary) -> bool:
 	var grip := suit.get_node_or_null("ArmRight/GripRight")
 	if grip != null:
 		for part in grip.get_children():
-			if part is Node3D and part.visible and part.name in ["DrillTool","HammerTool","ShovelTool","RepairTool","FreezerTool","PusherTool"]:
+			if part is Node3D and part.visible and part.name in ["DrillTool","HammerTool","ShovelTool","RepairTool","FreezerTool","PusherTool","LightGuardTool"]:
 				return false
 	return true
+
+func _selected_driller_is_held(sim,index:int)->bool:
+	return sim.has_method("is_selected_driller_held") and sim.is_selected_driller_held(index)
+
+func _pose_held_driller(sim,index:int,miner:Node3D,suit:Node3D,worker:Dictionary)->void:
+	# A stationary worker at a reserved face keeps the drill in hand, but in
+	# its normal passive carrying grip. No body bob, striker or contact flash.
+	# This branch owns only this presentation node; the simulation job remains
+	# `digging` and all other workers, cave motion and camera keep their clocks.
+	var toward:=Vector2(worker.target-worker.cell)
+	if toward.length_squared()>0.0:miner.rotation.y=atan2(toward.x,toward.y)
+	if miner.has_meta("turn_heading"):miner.remove_meta("turn_heading")
+	_miner_walk.clear_idle_helmet_pose(suit)
+	_clear_rockfall_reaction(suit)
+	_miner_walk.pose(suit,0.0,0.0,false,true)
+	suit.position.z=0.0
+	for part:String in ["Head","HardHat"]:
+		var node:=suit.get_node_or_null(part) as Node3D
+		if node!=null:node.rotation.x=0.0;node.rotation.y=0.0
+	_miner_task_pose.sample(miner,worker,sim.base,0.0,false,0.0)
+	_miner_task_pose.reset_shoulders(suit)
+	_sync_engineer(miner,suit,worker,false)
+	_sync_miner_hand(suit,worker,false,true,sim,0.0,1.0,true)
+	_sync_worker_cargo(index,worker)
+	_anchor_hand_drill(miner,suit,worker,false,0.0,1.0)
+	_miner_walk.idle_helmet_check(suit,false,false,index,0.0)
+	_miner_drill_fx.stop(index)
+	_held_drill_slots[index]={"cell":worker.target,"slot":floori(sim.hand_drill_stroke(worker)*MinerDrillFX.STRIKES)}
 
 func _hand_drill_active(sim, miner: Node3D, worker: Dictionary, mounted: bool) -> bool:
 	return not mounted and miner.visible and worker.state == "digging" and worker.path.is_empty() and float(worker.get("stun",0.))<=0. \
@@ -4571,6 +4798,40 @@ func _anchor_repair(suit:Node3D,worker:Dictionary,active:bool)->void:
 # Keep the landing through the empty-handed walk out. Do not shift existing
 # miners when a nearer berth becomes free. A larger crew spills onto ground
 # in front of the store rather than stacking a fourth miner on its cabinet.
+# Compact authored generator deck: its edge is at 0.425 cells, 0.15576 high.
+# Use the actual final approach side. Spare workers wait on the accessible
+# approach, not atop the extractor or on the neighbouring Tool Store.
+func _intake_landing_pose(w:Dictionary,anchor:Vector2i,side:Vector2i,lane:int,ground_y:float)->Vector3:
+	var d:=Vector2(w.pos)-Vector2(anchor)
+	var travel:=d.length()
+	if travel>=1.:return Vector3.INF
+	var normal:=Vector2(side)
+	var across:=Vector2(-normal.y,normal.x)
+	var stop:=normal*.425
+	if lane>0:stop=normal*(.81+.38*floorf(float(lane-1)/3.))+across*(float((lane-1)%3-1)*.38)
+	var k:=smoothstep(0.,.95,travel)
+	var local:=d+stop*(1.-k)
+	# Take a fixed-length path around the cabinet when leaving by another edge.
+	# Interpolating angular speed around a square causes a visible corner jump.
+	if travel>.0001 and d.normalized().dot(normal)<.99:
+		var exit:=d.normalized()
+		var lateral:=signf(exit.dot(across))
+		if is_zero_approx(lateral):lateral=1. if lane%2==0 else -1.
+		var first:=normal*.435+across*lateral*.435
+		var second:=(-normal*.435+across*lateral*.435) if exit.dot(normal)<-.5 else first
+		var step_down:=second.lerp(exit,.13)
+		var walk:PackedVector3Array=[Vector3(stop.x,.15576 if lane==0 else 0.,stop.y),Vector3(first.x,.15576,first.y),Vector3(second.x,.15576,second.y),Vector3(step_down.x,.04,step_down.y),Vector3(exit.x,ground_y,exit.y)]
+		var length:=0.
+		for j in range(1,walk.size()):length+=walk[j-1].distance_to(walk[j])
+		var left:=length*travel
+		for j in range(1,walk.size()):
+			var segment:=walk[j-1].distance_to(walk[j])
+			if left<=segment and segment>.0001:return Vector3(anchor.x,0,anchor.y)+walk[j-1].lerp(walk[j],left/segment)
+			left-=segment
+		return Vector3(anchor.x,0,anchor.y)+walk[-1]
+	var y:=.15576*(1.-smoothstep(.426,.49,maxf(absf(local.x),absf(local.y))))+ground_y*smoothstep(.48,.88,travel)
+	return Vector3(anchor.x+local.x,y,anchor.y+local.y)
+
 func _depot_berth(index:int)->int:
 	if index<miners.size() and miners[index].has_meta(&"depot_berth"):
 		return int(miners[index].get_meta(&"depot_berth"))
@@ -4594,10 +4855,11 @@ func _depot_berth_point(slot:int)->Vector3:
 	return Vector3(float((slot-3)%3-1)*.35,0.,.70+float((slot-3)/3)*.37)
 
 func _depot_pickup_active(sim,worker:Dictionary)->bool:
-	return (worker.state=="fetching_tool" and worker.cell==sim.base and worker.target==sim.base
+	var door:Vector2i=sim.base+Vector2i(sim.structures.get(sim.base,{}).get("field_store_front",Vector2i.ZERO))
+	return (worker.state=="fetching_tool" and worker.cell==door and worker.target==sim.base
 		and worker.path.is_empty() and float(worker.get("stun",0.0))<=0.0 and _revealed(sim,sim.base))
 
-func _sync_miner_hand(suit: Node3D, worker: Dictionary, in_vehicle: bool, selected: bool, sim, drill_phase: float = 0.0, readiness: float = 1.0) -> void:
+func _sync_miner_hand(suit: Node3D, worker: Dictionary, in_vehicle: bool, selected: bool, sim, drill_phase: float = 0.0, readiness: float = 1.0, resting_drill:=false) -> void:
 	if in_vehicle:
 		return
 	var arm := suit.get_node_or_null("ArmRight") as Node3D
@@ -4608,19 +4870,21 @@ func _sync_miner_hand(suit: Node3D, worker: Dictionary, in_vehicle: bool, select
 	var pickup := _depot_pickup_active(sim,worker)
 	var pickup_progress := float(worker.progress) if pickup else 0.0
 	var guard_ready:bool=sim._guard_on_duty(worker) and worker.state in ["idle","direct_move"] and worker.get("cargo","").is_empty() and worker.get("cargo_units",[]).is_empty() and float(worker.get("stun",0.))<=0.
-	var job_active: bool = worker.state in ["digging","reinforcing"] and worker.path.is_empty()
-	if job_active and worker.get("cargo","").is_empty():
+	var job_active: bool = not resting_drill and worker.state in ["digging","reinforcing"] and worker.path.is_empty()
+	if resting_drill:current="drill"
+	elif worker.state=="patching_erosion" and worker.path.is_empty():current="shovel"
+	elif job_active and worker.get("cargo","").is_empty():
 		current = "hammer" if worker.state == "reinforcing" else ("shovel" if sim.cells.get(worker.target,"") == "rubble" else "drill")
 	elif pickup and pickup_progress >= .42:
 		current = str(worker.get("tool_pending",""))
 	elif guard_ready:
 		# The actual armed defender visibly carries the real tool even when
 		# not selected. The local defense logic tries Freezer before Pusher.
-		current="freezer" if worker.get("tools",[]).has("freezer") else "pusher"
+		current="light_guard" if worker.get("tools",[]).has("light_guard") and not worker.get("light_guard_spent",false) else "freezer" if worker.get("tools",[]).has("freezer") else "pusher"
 	elif selected and worker.state == "idle" and worker.get("cargo","").is_empty():
 		var inventory: Array = worker.get("tools",[])
 		if not inventory.is_empty(): current = str(inventory.back())
-	var tool_name := {"drill":"DrillTool","shovel":"ShovelTool","hammer":"HammerTool","freezer":"FreezerTool","pusher":"PusherTool"}
+	var tool_name := {"drill":"DrillTool","shovel":"ShovelTool","hammer":"HammerTool","freezer":"FreezerTool","pusher":"PusherTool","light_guard":"LightGuardTool"}
 	for tool in tool_name:
 		var mesh := grip.get_node_or_null(tool_name[tool]) as Node3D
 		if current == tool and mesh == null:
@@ -5098,7 +5362,7 @@ func announce_stationary_mining(station: Vector2i, target: Vector2i) -> void:
 func announce_truck_dump(index: int, units: Array, at: float) -> void:
 	var rig:=fleets.get(index) as Node3D
 	if not is_instance_valid(rig) or rig.get_meta("vehicle","") != "small_truck": return
-	# Snapshot only real delivered resources. This is not a second inventory.
+	# Snapshot the contents actually released at the depot or on the ground. This is not a second inventory.
 	rig.set_meta("dump_start",at if at>=0.0 else _idle_fallback_time)
 	rig.set_meta("dump_units",units.duplicate())
 
@@ -5117,6 +5381,10 @@ func _animate_truck(rig: Node3D, worker: Dictionary, travel: float, sim_time: fl
 			load_.reparent(bed,true)
 			load_.set_meta("dump_rest",load_.position)
 	var slide:=0.0
+	if worker.state=="truck_field_tipping":
+		# Physical field unloading saves its stopped phase, including a cold start.
+		rig.set_meta("dump_start",sim_time-worker.progress*EarthmoverMotion.DUMP_SECONDS)
+		if worker.progress<.42:rig.set_meta("dump_units",worker.field_dump_contents)
 	if rig.has_meta("dump_start") and not interrupted:
 		var phase:=clampf((sim_time-float(rig.get_meta("dump_start")))/EarthmoverMotion.DUMP_SECONDS,0.0,1.0)
 		bed.rotation.x=EarthmoverMotion.dump_angle(phase)
@@ -5217,7 +5485,7 @@ func _sync_worker_cargo(i: int, worker: Dictionary, truck_contact := 0.0) -> voi
 	var mounted := vehicle in DRIVEABLE
 	var electrical: bool = kind == "discharged" or (kind == "crystal" and worker.state in ["fuel_deliver","recharge_return"])
 	var at_cradle: bool = worker.state == "recharging" and worker.path.is_empty()
-	var held := not mounted and not at_cradle and kind in ["ore","crystal","stud","discharged","barrier"]
+	var held := not mounted and not at_cradle and kind in ["ore","crystal","stud","discharged","barrier","fence_kit","quarry_kit"]
 	var eating: bool = not mounted and worker.state == "feeding" and worker.path.is_empty() and worker.progress > 0.0
 	var center := _carry_pose(miner,held or eating,worker)
 	var meal := miner.get_node_or_null("Meal") as Node3D
@@ -5230,15 +5498,15 @@ func _sync_worker_cargo(i: int, worker: Dictionary, truck_contact := 0.0) -> voi
 		meal.rotation = Vector3(0.13,0.12,-0.05)
 	if meal != null:
 		meal.visible = eating
-	var name_ := "BarrierCargo" if kind=="barrier" else ("BatteryCargo" if electrical else "StudCargo" if kind == "stud" else "HandCargo")
-	for node_name in ["BatteryCargo","StudCargo","HandCargo","BarrierCargo"]:
+	var name_ := "QuarryKitParcel" if kind=="quarry_kit" else "FenceKitCargo" if kind=="fence_kit" else "BarrierCargo" if kind=="barrier" else ("BatteryCargo" if electrical else "StudCargo" if kind == "stud" else "HandCargo")
+	for node_name in ["BatteryCargo","StudCargo","HandCargo","BarrierCargo","FenceKitCargo","QuarryKitParcel"]:
 		var load := miner.get_node_or_null(node_name) as Node3D
 		if held and node_name == name_:
 			if load == null or load.get_meta("resource_kind","") != kind:
 				if load != null:
 					miner.remove_child(load)
 					load.queue_free()
-				load = _barrier_cargo_art.carried_barrier() if kind=="barrier" else _cargo_model(kind,electrical)
+				load = _fence_art.carried_section() if kind=="fence_kit" else _barrier_cargo_art.carried_barrier() if kind=="barrier" else _cargo_model(kind,electrical)
 				load.name = name_
 				load.set_meta("resource_kind",kind)
 				miner.add_child(load)
@@ -5464,6 +5732,10 @@ func _reanchor_held_items(miner: Node3D) -> void:
 func _cargo_model(kind: String, electrical := false) -> Node3D:
 	var model := Node3D.new()
 	match kind:
+		"quarry_kit":
+			# An abstract sealed delivery case, not a reconstruction of retail art.
+			_piece(model,Vector3.ZERO,Vector3(.23,.135,.17),"b46137")
+			_piece(model,Vector3(0,.068,0),Vector3(.24,.018,.18),"eac47f")
 		"ore","crystal","discharged":
 			if electrical or kind == "discharged":
 				var battery := _recharge_art.create_crystal(kind == "discharged")
@@ -5597,6 +5869,8 @@ func focus_radar_cell(cell:Vector2i)->void:
 
 func focus_cell(cell: Vector2i, local_extent := 0.0, orbit_override := INF):
 	if size_cells == Vector2i.ZERO: return
+	camera_navigation_serial+=1
+	_manual_pan_chosen=false
 	var target := Vector3(clampi(cell.x,0,size_cells.x-1),center.y,clampi(cell.y,0,size_cells.y-1))
 	_auto_frame = false
 	pan = target - center
@@ -5609,6 +5883,25 @@ func focus_cell(cell: Vector2i, local_extent := 0.0, orbit_override := INF):
 		_orbit_chosen = false
 	set_view_mode("top")
 	_fit()
+
+# Called only by an explicit "К цели" request, never during the simulation
+# loop. Preserve a clear player angle if possible; a known headquarters
+# behind the near wall needs a real sightline through the opened passage.
+func focus_surveyed_goal(cell:Vector2i)->void:
+	var initial:=orbit
+	var previous:=_pick_distance_sq
+	var viewport:=get_viewport().get_visible_rect()
+	for offset in [0.,PI/4.,-PI/4.,PI/2.,-PI/2.,3.*PI/4.,-3.*PI/4.,PI]:
+		focus_cell(cell,7.,initial+float(offset))
+		for y in [.08,.32,.6]:
+			for dx in [0.,-.23,.23]:
+				var p:=cam.unproject_position(Vector3(cell.x+dx,y,cell.y))
+				if viewport.has_point(p) and not _is_crew_pointer_blocked(p) and _pick(p)==cell:
+					_pick_distance_sq=previous
+					return
+	# Do not remove walls or reveal the map to force a view.
+	focus_cell(cell,7.,initial)
+	_pick_distance_sq=previous
 
 func follow_selected_unit(index: int) -> void:
 	if index < 0 or index >= miners.size() or not miners[index].visible or _stowed(index):
@@ -5709,7 +6002,7 @@ func _follow_camera():
 	var miner := miners[camera_worker]
 	if not miner.visible: return
 	var worker: Dictionary = last_sim.workers[camera_worker]
-	if _cursor_heading_owner != camera_worker or worker.state not in ["idle", "direct_move"]:
+	if _cursor_heading_owner != camera_worker or (worker.state not in ["idle", "direct_move"] and not (worker.vehicle=="rapid_rider" and worker.state=="rider_manual_move" and worker.get("rider_manual",false))):
 		_cursor_heading_owner = -1
 	var cursor_heading := _cursor_heading_owner == camera_worker
 	var target_yaw := _cursor_heading if cursor_heading else miner.rotation.y
@@ -5789,6 +6082,8 @@ func reset_framing():
 	_bat_flock_contacts.clear()
 	_bat_panic_poses.clear()
 	for worker in _rock_miner_tosses.keys():_clear_rock_miner_toss(worker)
+	for span:Node3D in _fence_spans.values():span.queue_free()
+	_fence_spans.clear()
 	_fence_contacts.clear()
 	for index in _freezer_pulses.keys():_clear_freezer_pulse(index)
 	_spider_slip_poses.clear()
@@ -5800,6 +6095,7 @@ func reset_framing():
 
 func _frame_board(sim):
 	size_cells = Vector2i(sim.width, sim.height)
+	_manual_pan_chosen=false
 	_auto_frame = true
 	_scroll_zoom_chosen = false
 	_orbit_chosen = false
@@ -6010,7 +6306,11 @@ func _pick(screen: Vector2) -> Vector2i:
 	for c in candidates:
 		var kind: String = kinds.get(c,"")
 		var pivot := Vector3(c.x,0,c.y)
-		if kind == "rubble":
+		if _shore_grade_snapshot.has(c):
+			var ground_hit=CAVERN_ART.Shore.hit(_shore_grade_snapshot[c],origin-pivot,ray)
+			if ground_hit!=null and origin.distance_squared_to(pivot+ground_hit)<nearest:
+				best=c;nearest=origin.distance_squared_to(pivot+ground_hit)
+		elif kind == "rubble":
 			var rubble: Node3D = terrain[c]
 			var bounds := AABB(pivot+Vector3(-0.49,0,-0.49),Vector3(0.98,float(rubble.get_meta("pick_height",0.20)),0.98))
 			var hit = bounds.intersects_ray(origin,ray)
@@ -6248,6 +6548,7 @@ func _field_grid_status(c:Vector2i,building:Dictionary)->String:
 	if int(building.get("integrity",100))<50:return "Повреждено: нужен ремонт"
 	if not last_sim._connected.has(c):return "Вне сети"
 	if building.get("powered",last_sim.roads.get(c,false)):return "Есть питание"
+	if "resource_priority" in last_sim and last_sim.resource_priority.has("frozen_grid_reserve") and last_sim.crystals==0:return "Нет питания: склад пуст"
 	return "В сети, нет питания"
 
 # The PC unit overview appears briefly under the pointer, never overhead.
@@ -6260,7 +6561,7 @@ func _unit_overview(index:int)->String:
 	var w:Dictionary=last_sim.workers[index]
 	var lines:PackedStringArray=["ЛКМ · Шахтёр %d"%(index+1)]
 	if _worker_names.has(index):lines.append("Имя: "+str(_worker_names[index]))
-	var tool_names={"drill":"Бур","shovel":"Лопата","hammer":"Молоток","spanner":"Ключ","freezer":"Заморозка","pusher":"Толкатель"}
+	var tool_names={"drill":"Бур","shovel":"Лопата","hammer":"Молоток","spanner":"Ключ","freezer":"Заморозка","pusher":"Толкатель","sonic":"Отпугиватель","light_guard":"Световой луч"}
 	var tools:PackedStringArray=[]
 	for tool in w.get("tools",[]):
 		if tool_names.has(tool):tools.append(tool_names[tool])
@@ -6270,13 +6571,14 @@ func _unit_overview(index:int)->String:
 		else:
 			lines.append("Инструменты: "+", ".join(tools.slice(0,3)))
 			if tools.size()>3:lines.append("  "+", ".join(tools.slice(3)))
+	if "light_guard" in w.get("tools",[]):lines.append("Световой луч: 0/1" if w.get("light_guard_spent",false) else "Световой луч: 1/1")
 	var names={"engineer":"Инженер","driver":"Водитель","sailor":"Моряк","pilot":"Пилот","geologist":"Геолог","explosives_expert":"Взрывник"}
 	var roles:PackedStringArray=[]
 	for flag in names:
 		if w.get(flag,false):roles.append(names[flag])
 	lines.append("Навыки: "+(", ".join(roles.slice(0,3)) if not roles.is_empty() else "—"))
 	if roles.size()>3:lines.append("  "+", ".join(roles.slice(3)))
-	if w.state=="idle" and last_sim._guard_on_duty(w):lines.append("На посту")
+	lines.insert(1+int(_worker_names.has(index)),"Сейчас: "+WorkerActivity.describe(last_sim,w,index))
 	return "\n".join(lines)
 
 # PC Building Maintenance: briefly hover a surveyed building to see its
@@ -6298,7 +6600,10 @@ func _sync_field_tip(c:Vector2i)->void:
 	# On a stationary pointer sample moving figures at most 10 times/second.
 	# Camera and cursor movement and queued/selected changes resolve immediately.
 	var now := Time.get_ticks_msec()
-	var state := (selected_miner+2)*8 + int(last_sim.queued.has(c))*2 + int(selected_vehicle>=0)
+	# A stationary cursor should reflect the current physical reserve on
+	# the very frame a crystal batch falls, not after the hover throttle.
+	var reserve_left:int=last_sim.staged_seam_remaining(c) if kinds[c] in ["crystal","ore"] and last_sim.staged_seam_material(c)==kinds[c] else 0
+	var state := ((selected_miner+2)*8 + int(last_sim.queued.has(c))*2 + int(selected_vehicle>=0))*5+reserve_left
 	if last_mouse==_tip_position and c==_tip_cell and state==_tip_state and cam.global_transform==_tip_cam and now<_tip_due:return
 	_tip_due=now+100;_tip_position=last_mouse;_tip_cell=c;_tip_cam=cam.global_transform;_tip_state=state
 	var info := ""
@@ -6316,7 +6621,7 @@ func _sync_field_tip(c:Vector2i)->void:
 		info=_unit_overview(unit) if now-_tip_unit_since>=UNIT_OVERVIEW_DELAY_MS else "ЛКМ · Шахтёр"
 	elif last_sim.construction_sites.has(c):
 		var needs:Vector3i=last_sim.site_remaining_materials(c)
-		info="Стройка · осталось: Р %d · Б %d · ЭК %d · ЛКМ"%[needs.x,needs.y,needs.z]
+		info="Оплачено · нужна готовая секция со склада · ЛКМ" if last_sim.construction_sites[c].get("portable_fence",false) else "Стройка · осталось: Р %d · Б %d · ЭК %d · ЛКМ"%[needs.x,needs.y,needs.z]
 	elif last_sim.structures.has(c):
 		var building:Dictionary=last_sim.structures[c]
 		info="ЛКМ · Осмотреть"
@@ -6348,11 +6653,34 @@ func _sync_field_tip(c:Vector2i)->void:
 			var worker:Dictionary=last_sim.workers[selected_miner]
 			if worker.state in ["idle","direct_move"] and worker.cargo.is_empty() and not worker.get("ferry_passenger",false):
 				info="ПКМ · Задать путь"
+	if terrain_context_enabled and not (terrain_context_legacy_road and last_sim.roads.has(c)) and not vehicle_hit and unit<0 and not last_sim.terrain_card(c).is_empty():
+		info="ЛКМ · Карточка участка"
+		if allow_drill_helper_pick and last_sim.may_try_drill_helper(c):
+			info+="\nShift+ЛКМ · Помощник с другой стороны"
+	if not vehicle_hit and unit<0 and reserve_left>0:
+		var reserve:=("Жила энергокристаллов" if kinds[c]=="crystal" else "Рудная жила")+" · осталось %d из 4"%reserve_left
+		if last_sim.northwest_seam_cut_off(c):
+			info="Лава закрыла рабочую площадку.";muted=true
+		if reserve_left==1 and last_sim.resource_priority.get("lava_pocket_seam",Vector2i(-1,-1))==c:
+			reserve+="\nСильный жар: последняя порция откроет полость."
+		info=reserve if info.is_empty() else reserve+"\n"+info
+	if not vehicle_hit and unit<0 and kinds[c]=="rubble" and _personal_rubble_gesture_available():
+		info+="\nCtrl+ПКМ · Личная расчистка" if not info.is_empty() else "Ctrl+ПКМ · Личная расчистка"
+	if not vehicle_hit and unit<0 and _slug_holes.has(c) and not last_sim.piles.has(c) and (info.is_empty() or info=="ПКМ · Задать путь"):
+		info="Нора слизня · стройка запрещена." if info.is_empty() else "Нора слизня · "+info
 	# Keep unit/vehicle clicks and any real movement or job command primary.
 	if last_sim.roads.has(c) and not last_sim.structures.has(c) and not last_sim.construction_sites.has(c) and not last_sim.queued.has(c) and (info.is_empty() or info=="ПКМ · Задать путь"):
 		var status:=_field_grid_status(c,{})
 		info=("Энергопуть" if info.is_empty() else info)+" · "+status
 		muted=not bool(last_sim.roads[c])
+	# A pile can still be on the ground while its units belong to a real
+	# site. Hover-only; never add persistent overhead markers or replace
+	# another miner/vehicle's existing interaction.
+	if not vehicle_hit and unit<0 and last_sim.piles.has(c):
+		var held:Vector2i=last_sim.field_site_hold(c)
+		if held!=Vector2i.ZERO:
+			var note:="На стройку: руда %d · ЭК %d"%[held.x,held.y]
+			info=note if info.is_empty() else info+"\n"+note
 	if info.is_empty():_field_tip.hide();return
 	if _field_tip.text!=info:_field_tip.text=info;_field_tip.reset_size()
 	_field_tip.modulate=Color("#ffcc94") if muted else Color("#bcf0da")
@@ -6392,6 +6720,7 @@ func _marker_height(c: Vector2i) -> float:
 	var kind: String = kinds.get(c,"")
 	if _high(kind):
 		return _wall_height(c) + 0.038
+	if _shore_grade_snapshot.has(c):return CAVERN_ART.Shore.height(_shore_grade_snapshot[c],Vector2.ZERO)+.035
 	if kind == "rubble": return float(terrain[c].get_meta("pick_height",0.20))+0.031
 	return 0.061
 
@@ -6405,12 +6734,28 @@ func _pan_pixels(delta: Vector2):
 	var focus := center + pan + shift
 	focus.x = clampf(focus.x,-0.5,size_cells.x-0.5)
 	focus.z = clampf(focus.z,-0.5,size_cells.y-0.5)
+	if not (center+pan).is_equal_approx(focus):
+		_manual_pan_chosen=true
+		camera_navigation_serial+=1
 	_auto_frame = false
 	pan = focus - center
 	_fit()
 
+# The old zoom/orbit fields supply the lens and heading; retain them even
+# if a deliberate pan used the authored opening lens without scrolling.
+func manual_top_focus()->Dictionary:
+	if view_mode!="top" or not _manual_pan_chosen:return {}
+	return {"at":center+pan,"extent":focus_cells}
+
+func restore_manual_top_focus(spot:Dictionary)->void:
+	_auto_frame=false
+	_manual_pan_chosen=true
+	focus_cells=spot.extent
+	pan=Vector3(spot.at)-center
+	_fit()
+
 func manual_top_orbit() -> float:
-	return orbit if view_mode=="top" and _orbit_chosen else INF
+	return orbit if view_mode=="top" and (_orbit_chosen or _manual_pan_chosen) else INF
 
 func restore_manual_top_orbit(saved: float) -> void:
 	orbit=saved
@@ -6418,7 +6763,7 @@ func restore_manual_top_orbit(saved: float) -> void:
 	_fit()
 
 func manual_top_zoom() -> float:
-	return zoom if view_mode == "top" and _scroll_zoom_chosen else 0.0
+	return zoom if view_mode == "top" and (_scroll_zoom_chosen or _manual_pan_chosen) else 0.0
 
 func restore_manual_top_zoom(saved_zoom: float) -> void:
 	_zoom_scale(saved_zoom / zoom)
@@ -6427,6 +6772,7 @@ func restore_manual_top_zoom(saved_zoom: float) -> void:
 func _zoom_scale(factor: float):
 	_auto_frame = false
 	var next_zoom := clampf(zoom * factor,0.45 if keep_shore_work_scale else 0.7,3.0)
+	if not is_equal_approx(zoom,next_zoom):camera_navigation_serial+=1
 	_scroll_zoom_chosen = _scroll_zoom_chosen or not is_equal_approx(zoom,next_zoom)
 	zoom = next_zoom
 	_fit()
@@ -6497,20 +6843,39 @@ func _update_keyboard_orbit(direction: int, delta: float) -> void:
 		_rotate_orbit(float(direction) * CAMERA_KEY_RATE * rotating_time * orbit_speed_scale)
 
 func _rotate_orbit(angle: float) -> void:
-	if not is_zero_approx(angle):_orbit_chosen=true
+	if not is_zero_approx(angle):
+		_orbit_chosen=true
+		camera_navigation_serial+=1
 	orbit = wrapf(orbit + angle, -PI, PI)
 	_fit()
 
 func _rotate_orbit_drag(pixels: float) -> void:
 	_rotate_orbit(-pixels / maxf(1.0, get_viewport().get_visible_rect().size.x) * CAMERA_DRAG_RAD_PER_WIDTH * orbit_speed_scale)
 
+func _personal_rubble_selection()->bool:
+	return last_sim!=null and last_sim.resource_priority.get("personal_rubble_order",false) and allow_vehicle_pick and selected_miner>=0 and selected_miner<last_sim.workers.size() and last_sim.workers[selected_miner].vehicle=="" and last_sim.workers[selected_miner].state!="evacuated" and selected_vehicle<0 and selected_parked_vehicle==Vector2i(-1,-1) and selected_structure==Vector2i(-1,-1) and crew_box_indices.is_empty() and view_mode=="top" and not last_sim.finished and not last_sim.failed
+
+func _personal_rubble_gesture_available()->bool:
+	return _personal_rubble_selection() and not animation_paused and not orbit_input_blocked
+
 func _cancel_right_gesture() -> void:
 	_pickup_gesture = false
+	_rubble_gesture_miner = -1
 	_right_held = false
 	_right_pan_started = false
 
+func _issue_specimen_pick(c:Vector2i,point:Vector2)->bool:
+	if not allow_vehicle_pick or not crew_box_indices.is_empty() or selected_miner<0 or animation_paused or view_mode!="top" or not specimen_picker.is_valid() or _is_crew_pointer_blocked(point):return false
+	if last_sim==null or not "resource_priority" in last_sim or not last_sim.resource_priority.has("specimen_pickup") or not last_sim.piles.has(c) or not _revealed(last_sim,c):return false
+	var kind:String=specimen_picker.call(c,cam,point)
+	if kind.is_empty():return false
+	specimen_command.emit(c,kind);return true
+
 func _activate_primary_pointer(shift: bool, keep_clear_for_crew := false) -> bool:
 	var c := _pick(last_mouse)
+	if truck_load_aim:
+		if not animation_paused and view_mode=="top":truck_target_pressed.emit(c)
+		return true
 	if (shift and allow_drill_helper_pick and allow_vehicle_pick and last_sim != null
 			and last_sim.queued.has(c) and kinds.get(c, "") in ["wall", "dirt"]):
 		drill_helper_pressed.emit(c)
@@ -6519,6 +6884,7 @@ func _activate_primary_pointer(shift: bool, keep_clear_for_crew := false) -> boo
 	var person := _pick_miner(last_mouse,_pick_distance_sq)
 	var vacant := _pick_parked_vehicle(last_mouse,_pick_distance_sq,c)
 	var stranded_carrier := _pick_unclaimed_carrier(last_mouse,_pick_distance_sq)
+	if not shift and driver<0 and person<0 and not parked.has(vacant) and not kinds.has(stranded_carrier) and _issue_specimen_pick(c,last_mouse):return true
 	var has_terrain_action: bool = last_sim != null and kinds.has(c) and _revealed(last_sim,c) and (last_sim.structures.has(c) or last_sim.roads.has(c) or last_sim.construction_sites.has(c)
 		or kinds.get(c,"") in ["dirt","wall","hard_rock","crystal","ore","rubble"]
 		or c == last_sim.get_training_rider_dock() or last_sim.recharge_cells.has(c))
@@ -6582,7 +6948,9 @@ func _finish_crew_box() -> void:
 	if crew_box_indices.size() == 1:
 		var index: int = crew_box_indices[0]
 		crew_box_indices.clear()
+		set_meta("single_box_selection",true)
 		miner_pressed.emit(index)
+		remove_meta("single_box_selection")
 	else:
 		crew_box_selected.emit(crew_box_indices.size())
 	_crew_box_overlay.queue_redraw()
@@ -6678,6 +7046,13 @@ func _unhandled_input(event):
 		if event.pressed:
 			_right_start = event.position
 			_pickup_gesture = event.shift_pressed and selected_miner >= 0
+			# Shift retains the existing resource pickup shortcut. Ctrl is
+			# a separate personal order only for a single eligible selection;
+			# hold that exact index over the same click/drag gesture.
+			_rubble_gesture_miner = selected_miner if event.ctrl_pressed and not event.shift_pressed and _personal_rubble_selection() else -1
+			if _rubble_gesture_miner>=0 and _is_crew_pointer_blocked(event.position):
+				_cancel_right_gesture()
+				return
 			if event.shift_pressed and not crew_box_indices.is_empty():
 				return
 			_right_held = true
@@ -6687,7 +7062,10 @@ func _unhandled_input(event):
 				var destination := _pick(event.position)
 				if kinds.has(destination):
 					if _pickup_gesture and selected_miner >= 0:
-						pile_command.emit(destination)
+						if not _issue_specimen_pick(destination,event.position):pile_command.emit(destination)
+					elif _rubble_gesture_miner>=0:
+						if _rubble_gesture_miner==selected_miner and _personal_rubble_gesture_available() and not _is_crew_pointer_blocked(event.position):
+							rubble_command.emit(destination)
 					else:
 						ground_command.emit(destination)
 			_cancel_right_gesture()

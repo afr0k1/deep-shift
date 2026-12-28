@@ -89,9 +89,12 @@ func _test() -> void:
 	assert(game.sim.finished and game.hud._report_heading.text=="Задача выполнена" and not game.hud._finale_epilogue.visible)
 	game.hud._report_menu.pressed.emit()
 	game.menu.mission_selected.emit("t06")
-	tick(1400)
+	assert(game.current_id=="t06" and game.sim.oxygen_remaining>0.)
+	for i in 2000:
+		if game.sim.failed:break
+		tick(1)
 	game._process(0.0)
-	assert(game.sim.failed and game.hud._report_heading.text=="Миссия провалена" and not game.hud._finale_epilogue.visible)
+	assert(game.sim.failed and game.sim.oxygen_remaining<=0. and game.hud._report_heading.text=="Воздух закончился" and not game.hud._finale_epilogue.visible)
 	assert(game.hud._victory.size.y==214 and game.hud._report_menu.position.y==158)
 	print("M25_FINALE_PRESENTATION_OK legacy=",old," stock=",not old,", clear below 50, real success and independent layout")
 	quit()

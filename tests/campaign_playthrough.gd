@@ -12,6 +12,9 @@ func _test_game() -> void:
 	root.add_child(game)
 	await process_frame
 	game.set_process(false)
+	if "finale-replay" in OS.get_cmdline_user_args():
+		assert(game.completed.size()==32 and not game.completed.has("m25"))
+		_test_finale(game);return
 	game.completed.clear()
 	if not _expect(CAMPAIGN.catalog([]).size() == 33 and game.menu.visible and not game.world.visible, "main menu and 33 entries"):
 		return
@@ -100,7 +103,8 @@ func _test_game() -> void:
 	_start(game, "m03")
 	if not _expect(game.sim.stored_crystal_goal and not game.sim.require_landslide_clear, "Rubble Trouble victory uses stock rather than an invented mandatory clear"):
 		return
-	for p in [Vector2i(3,7),Vector2i(10,1),Vector2i(8,3),Vector2i(12,3)]:
+	# The five ordinary veins still suffice without the new optional northern cache.
+	for p in [Vector2i(3,7),Vector2i(8,6),Vector2i(8,3),Vector2i(12,3)]:
 		_order(game,"dig",p)
 	_until(game, 100.0, func(): return game.sim.crystals >= 4)
 	if not _expect(game.sim.crystals == 4 and not game.sim.finished and game.sim.rubble_depth.get(rubble_cell,0) >= 2, "four stored with real rubble is not Rubble Trouble victory"):
@@ -423,25 +427,41 @@ func _test_game() -> void:
 
 	var m11_west: Array[Vector2i] = [
 		Vector2i(2,6), Vector2i(4,6), Vector2i(6,6), Vector2i(5,7), Vector2i(6,8), Vector2i(5,9),
-		Vector2i(2,2), Vector2i(4,2), Vector2i(6,2), Vector2i(8,2), Vector2i(3,3), Vector2i(5,3),
-		Vector2i(7,3), Vector2i(7,5), Vector2i(8,5),
+		Vector2i(3,3), Vector2i(5,3), Vector2i(7,3), Vector2i(7,5), Vector2i(8,5), Vector2i(8,7),
 	]
+	var m11_hard := CAMPAIGN.WATER_LOT_HARD_FACES
 	_start(game, "m11")
-	if not _expect(game.sim.stored_crystal_goal and game.sim.crystals == 0 and game.sim.water_rescue_goal == 0, "Water Lot Of Fun counts stock without a rescue quota"):
+	if not _expect(game.sim.stored_crystal_goal and game.sim.crystals == 0 and game.sim.water_rescue_goal == 0 and game.sim.strict_explosives_training, "Water Lot Of Fun counts stock without a rescue quota"):
 		return
-	for p in m11_west.slice(0,14):
+	_order(game, "upgrade", game.sim.base)
+	_order(game, "dig", game.sim.base)
+	game.hud.explosives_training_requested.emit()
+	if not _expect(_until(game, 20.0, func(): return game.sim.workers.any(func(w): return w.get("explosives_expert",false))) and game.sim.ore == 10, "M11 Store II pays ore and qualifies one real starter"):
+		return
+	_order(game, "dig", Vector2i(6,4))
+	if not _expect(_until(game, 25.0, func(): return game.sim.cells.get(Vector2i(6,4)) in ["floor","rubble"]), "ordinary ore exposes the remaining hard faces"):
+		return
+	game._update_fog()
+	for p in m11_hard:
+		_order(game, "dynamite", p)
+	for p in m11_west:
 		_order(game, "dig", p)
-	_until(game, 95.0, func(): return game.sim.crystals == 14)
+	if not _expect(_until(game, 105.0, func(): return game.sim.blast_count == 4 and game.sim.crystals == 12), "all four local hard pockets physically open; twelve ordinary receipts"):
+		return
+	game._update_fog()
+	for p in m11_hard.slice(0,2):
+		_order(game, "dig", p+Vector2i.UP)
+	_until(game, 35.0, func(): return game.sim.crystals == 14)
 	if not _expect(game.sim.crystals == 14 and not game.sim.finished and not game.sim.revealed.has(Vector2i(12,4)), "14 on starting bank is not a victory"):
 		return
-	_order(game, "dig", m11_west[14])
+	_order(game, "dig", m11_hard[2]+Vector2i.UP)
 	if not _win(game, "m11"):
 		return
-	if not _expect(game.sim.crystals == 15 and game.sim.water_rescued == 0 and game.sim.stranded.has(Vector2i(10,9)) and not game.sim.revealed.has(Vector2i(12,4)), "15 on starting bank wins without boat, rescue or east-bank excavation"):
+	if not _expect(game.sim.crystals == 15 and game.sim.delivered_crystals == 15 and game.sim.blast_count == 4 and game.sim.water_rescued == 0 and game.sim.stranded.has(Vector2i(10,9)) and not game.sim.revealed.has(Vector2i(12,4)), "15 on starting bank wins without boat, rescue or east-bank excavation"):
 		return
 	for entry in [
 		["m10", [Vector2i(8,7),Vector2i(13,8),Vector2i(17,5),Vector2i(17,13),Vector2i(22,13),Vector2i(23,13)]],
-		["m11", [Vector2i(10,3),Vector2i(11,3),Vector2i(15,7),Vector2i(19,4)]],
+		["m11", [Vector2i(10,3),Vector2i(11,3),Vector2i(19,4)]],
 	]:
 		_start(game, entry[0])
 		if entry[0] == "m10":
@@ -510,23 +530,23 @@ func _test_game() -> void:
 				return
 			for p in m11_west.slice(6):
 				_order(game, "dig", p)
-			_until(game, 100.0, func(): return game.sim.crystals == 9 and game.sim.delivered_crystals == 15)
-			if not _expect(game.sim.delivered_crystals == 15 and game.sim.crystals == 9 and not game.sim.finished, "spent crystals do not satisfy the stored-stock objective"):
+			_until(game, 100.0, func(): return game.sim.crystals == 6 and game.sim.delivered_crystals == 12)
+			if not _expect(game.sim.delivered_crystals == 12 and game.sim.crystals == 6 and not game.sim.finished, "spent crystals do not satisfy the stored-stock objective"):
 				return
 			game.hud.save_requested.emit()
 			game.hud.menu_requested.emit()
 			game.menu.continue_requested.emit()
-			if not _expect(game.current_id == "m11" and game.sim.stored_crystal_goal and game.sim.crystals == 9 and game.sim.water_rescued == 1 and not game.sim.finished,
+			if not _expect(game.current_id == "m11" and game.sim.stored_crystal_goal and game.sim.crystals == 6 and game.sim.water_rescued == 1 and not game.sim.finished,
 					"Continue preserves stored quota and optional rescue across native save"):
 				return
-			if not _expect(game.hud._objective.text == "На складе: 9/15 крист. · Доп. спасение выполнено",
+			if not _expect(game.hud._objective.text == "На складе: 6/15 крист. · Доп. спасение выполнено",
 					"live m11 objective excludes spent crystals and recognizes the finished optional rescue after Continue"):
 				return
 		for cell in entry[1]:
 			_order(game, "dig", cell)
 			if entry[0] == "m11":
 				_until(game, 35.0, func(): return not game.sim.queued.has(cell))
-				if cell != Vector2i(15,7) and not _expect(game.sim.cells[cell] == "floor", "m11 actual loose-rock crossing opens"):
+				if not _expect(game.sim.cells[cell] == "floor", "m11 actual loose-rock crossing opens"):
 					return
 			else:
 				if not _expect(_until(game, 35.0, func(): return game.sim.cells.get(cell) in ["floor", "rubble"]), "m10 opens the actual permanent route instead of assuming legacy drill time"):
@@ -553,6 +573,20 @@ func _test_game() -> void:
 		if entry[0] == "m11":
 			var eastern_seams := [Vector2i(12,4),Vector2i(13,5),Vector2i(16,4),Vector2i(17,3),Vector2i(15,6),Vector2i(21,4)]
 			for p in eastern_seams:
+				_order(game, "dig", p)
+			if not _expect(_until(game, 90.0, func(): return game.sim.crystals == 12 and game.sim.delivered_crystals == 18), "six eastern receipts after spending six crystals"):
+				return
+			game._update_fog()
+			var south_gate := Vector2i(15,7)
+			if not _expect(game.sim.revealed.has(south_gate), "real excavation of the northern gem uncovers the south passage"):
+				return
+			_order(game, "dig", south_gate)
+			if not _expect(_until(game, 35.0, func(): return game.sim.cells[south_gate]=="floor"), "real southern gallery passage opens"):
+				return
+			game._update_fog()
+			for p in [Vector2i(14,10),Vector2i(16,11),Vector2i(17,12)]:
+				if not _expect(game.sim.revealed.has(p), "southern eastern crystal actually exposed"):
+					return
 				_order(game, "dig", p)
 		else:
 			_dig_all(game)
@@ -701,10 +735,14 @@ func _test_game() -> void:
 			else:
 				_ticks(game, 220)
 			game._update_fog()
-		if entry[0] == "m14" and not _expect(game.sim.revealed.has(game.sim.base) and game.sim._route(game.sim.workers[0].cell,game.sim.base,false) != null
-				and game.sim.monsters.any(func(m): return m.kind == "lava" and m.state in ["roaming","retreating"] and m.cell != m.den),
-				"Don't Panic reaches HQ under an active roaming lava-monster threat"):
-			return
+		if entry[0] == "m14":
+			if not _expect(game.sim.revealed.has(game.sim.base) and game.sim._route(game.sim.workers[0].cell,game.sim.base,false) != null and game.sim.resource_priority.passage_lava==1 and game.sim.monsters.size()==1,
+					"Don't Panic exposes the base without activating the second wave by sight alone"):return
+			game.world.miner_pressed.emit(0)
+			game.world.ground_command.emit(Vector2i(19,6))
+			_until(game,35.,func():return game.sim.resource_priority.passage_lava==2 and game.sim.monsters.any(func(m):return m.kind=="lava" and m.state in ["roaming","retreating"] and m.cell!=m.den))
+			if not _expect(game.sim.monsters.size()==2 and game.sim.resource_priority.passage_lava==2 and game.sim.monsters.any(func(m):return m.state in ["roaming","retreating"] and m.cell!=m.den),
+					"Don't Panic physically crossing the second divide activates two actual lava threats"):return
 		if entry[0] == "m14":
 			game._process(0.0)
 			if not _expect(game.hud._objective.text.begins_with("На складе 0/20"), "Don't Panic changes from evacuation to actual stock after discovering HQ"):
@@ -1005,6 +1043,10 @@ func _test_game() -> void:
 	if not _expect(game.world.fleets[0] == continued_rig and game.world.miners[0].get_parent() == game.world,
 			"the physical rig transfers back to the world rather than being duplicated"):
 		return
+	for p in CAMPAIGN.M20_SHORE_FACES:
+		_order(game,"dig",p)
+		if not _expect(_until(game,15.,func():return game.sim.cells.get(p) in ["rubble","floor"]),"ferried Small Digger actually opens final shore gallery "+str(p)):return
+		game._update_fog()
 	if not _win(game, "m20") or not _expect(game.sim.recovered_hq and game.sim.delivered_crystals == 0
 			and game.sim.workers[0].cell == game.sim.hq_cell and game.sim.workers[0].vehicle == "small_digger",
 			"the ferried Digger physically reaches the hidden HQ without a crystal quota"):
@@ -1107,18 +1149,22 @@ func _test_game() -> void:
 	_start(game, "m23")
 	var first_slug_den := Vector2i(2,3)
 	if not _expect(game.sim.stored_crystal_goal and game.sim.goal == 45 and game.sim.monster_goal == 0
-			and game.sim.oxygen_remaining < 0 and game.sim.revealed.has(first_slug_den)
-			and not game.sim.revealed.has(Vector2i(11,9)), "Back To Basics starts with unlimited air, an exposed den and a 45-stock goal without mandatory defense"):
+			and game.sim.oxygen_economy and game.sim.oxygen_capacity==100. and game.sim.revealed.has(first_slug_den)
+			and not game.sim.revealed.has(Vector2i(11,9)), "Back To Basics starts with finite crew air, an exposed den and a 45-stock goal without mandatory defense"):
 		return
 	# Production takes a random seed; this test picks a winning first eligible roll.
 	game.sim.stock_slug.rng = 17
-	for order in [["power_station",2,8],["energy_fence",2,9]]:
+	for order in [["power_station",2,8],["energy_fence",2,9],["support_station",1,8]]:
 		_order(game, order[0], Vector2i(order[1],order[2]))
+	_order(game,"dig",Vector2i(2,10))
+	if not _expect(_until(game,30.,func():return game.sim.cells[Vector2i(2,10)]!="wall"),"physically breach the rock den before the defense branch"):return
+	game._update_fog()
 	_ticks(game, 600)
-	for cell in [Vector2i(4,4), Vector2i(6,4), Vector2i(8,4), Vector2i(4,2)]:
+	for cell in [Vector2i(4,4), Vector2i(6,4), Vector2i(8,4), Vector2i(4,2), Vector2i(8,2)]:
 		_order(game, "dig", cell)
 		_ticks(game, 240)
 		game._update_fog()
+	print("M23_TEN_BEFORE_WAVE stock=",game.sim.crystals," actors=",game.sim.monsters.map(func(m):return [m.kind,m.cell,m.state,m.repelled])," power=",game.sim.structures.keys()," rng=",game.sim.stock_slug.rng)
 	if not _expect(game.sim.crystals == 10 and not game.sim.finished and game.sim.stock_slug.rng == 17
 			and game.sim.monsters.any(func(m): return m.kind == "rock" and m.repelled)
 			and not game.sim.monsters.any(func(m): return m.kind == "slug"),
@@ -1140,7 +1186,7 @@ func _test_game() -> void:
 			return
 		game._update_fog()
 	_dig_all(game)
-	if not _win(game, "m23") or not _expect(game.sim.crystals == 45 and game.sim.delivered_crystals == 43,
+	if not _win(game, "m23") or not _expect(game.sim.crystals == 45 and game.sim.delivered_crystals == 44,
 			"back to basics finishes with exactly 45 on-hand, not a cumulative delivery counter"):
 		return
 	if not _expect(CAMPAIGN.entry("m25",game.completed).unlocked and not game.completed.has("m24"),
@@ -1149,6 +1195,8 @@ func _test_game() -> void:
 
 	_start(game, "m23")
 	game.sim.stock_slug.rng = 17
+	for order in [["power_station",2,8],["support_station",1,8]]:
+		_order(game,order[0],Vector2i(order[1],order[2]))
 	for cell in [Vector2i(10,6), Vector2i(21,12)]:
 		_order(game, "dig", cell)
 		if not _expect(_until(game, 25.0, func(): return game.sim.cells[cell] != "wall"), "Back To Basics opens each route gate in order"):
@@ -1156,7 +1204,7 @@ func _test_game() -> void:
 		game._update_fog()
 	_dig_all(game)
 	if not _win(game, "m23") or not _expect(game.sim.crystals == 45 and game.sim.monsters_repelled == 0
-			and game.sim.structures.size() == 1, "an undefended route with no construction or extermination can still win"):
+			and game.sim.structures.size() == 3 and game.sim.oxygen_remaining>0., "a life-supported route with neither fence nor extermination can still win"):
 		return
 
 	_start(game, "m24")
@@ -1172,11 +1220,20 @@ func _test_game() -> void:
 	if not _expect(game.sim.cells.get(Vector2i(8,13)) == "lava" and
 			game.sim.monsters.any(func(m): return m.kind == "bat"), "Hot Stuff has spreading lava and live bats"):
 		return
-	_dig_all(game)
+	# The new optional staged crystal wall is a deliberate lava-cap decision,
+	# not an ordinary one-action mineral host. Use the actual haul priority
+	# and a replenished short queue of reachable ordinary seams; leave the
+	# cap intact on this standard campaign route. The separate native tests
+	# exercise all four of its physical outputs and the hazardous alternative.
+	if not _mine_hot_stuff_safely(game):
+		return
 	if not _win(game, "m24") or not _expect(game.sim.stored_crystal_goal and game.sim.crystals == 45
 			and game.sim.delivered_crystals < 45, "Hot Stuff needs 45 on-hand without requiring the Loader Dozer"):
 		return
 
+	_test_finale(game)
+
+func _test_finale(game)->void:
 	_start(game, "m25")
 	if not _expect(game.sim.goal == 50 and game.sim.stored_crystal_goal and game.sim.monster_goal == 0
 			and game.sim.monsters.size() == 3 and not game.sim.finished,
@@ -1201,12 +1258,24 @@ func _test_game() -> void:
 		_order(game, "road", cell)
 	_order(game, "energy_fence", Vector2i(4,5))
 	game.hud.priority_requested.emit("toggle_auto_collect")
-	for cell in [Vector2i(11,14),Vector2i(23,14)]:
-		_order(game, "dig", cell)
-		if not _expect(_until(game,25.0,func(): return game.sim.cells[cell] != "wall"),
-				"Rocky Horror opens each gallery gate before dispatching miners across it"):
-			return
+	# Bank the safer western and middle material before the ground reserve
+	# is exposed. Digging every face on both sides at once creates an
+	# unattended buffet for the genuine eastern patrol.
+	game.hud.priority_requested.emit("prioritize_haul")
+	_order(game,"dig",Vector2i(11,14))
+	if not _expect(_until(game,35.,func():return game.sim.cells[Vector2i(11,14)] in ["rubble","floor"]),"first open only the central southern corridor"):return
+	for wave in 140:
 		game._update_fog()
+		var choices:Array=game.sim.revealed.keys().filter(func(p):return p.x<23 and game.sim.cells[p] in ["crystal","ore"] and not game.sim.queued.has(p) and game.sim._route(game.sim.base,p,true,false,false,true)!=null)
+		choices.sort_custom(func(a,b):return a.distance_squared_to(game.sim.base)<b.distance_squared_to(game.sim.base))
+		for p in choices.slice(0,maxi(0,7-game.sim.queued.size())):_order(game,"dig",p)
+		_ticks(game,100)
+		if game.sim.cells.keys().filter(func(p):return p.x<23 and game.sim.cells[p]=="crystal").is_empty() and game.sim.workers.all(func(w):return w.state=="idle") and game.sim.piles.keys().all(func(p):return p.x>=23):break
+	if not _expect(not game.sim.resource_priority.get("finale_cavern_patrol",false) and game.sim.cells[Vector2i(23,7)]=="hard_rock" and game.sim.crystals>=40,"the western stock is real before the remaining cavern opens"):return
+	print("M25_WESTERN_STOCK_SECURED ",[game.sim.elapsed_ticks,game.sim.crystals,game.sim.delivered_crystals,game.sim.ore])
+	_order(game,"dig",Vector2i(23,14))
+	if not _expect(_until(game,35.,func():return game.sim.cells[Vector2i(23,14)] in ["rubble","floor"]),"the remaining soft opening is distinct from the original hard mouth"):return
+	game._update_fog()
 	# Queue mining through the real HUD, but let one physics boundary lapse at a
 	# time so the last crystals remain ordinary deliveries rather than a fixture.
 	for wave in range(12):
@@ -1221,6 +1290,7 @@ func _test_game() -> void:
 		if game.sim.crystals >= 49:
 			break
 	game._process(0.0)
+	print("M25_LAST_REAL_LOAD_PENDING ",[game.sim.elapsed_ticks,game.sim.crystals,game.sim.delivered_crystals])
 	if not _expect(game.sim.crystals == 49 and not game.sim.finished and not game.hud._victory.visible
 			and not game.completed.has("m25"), "49 really held at the depot does not produce the native finale"):
 		return
@@ -1228,13 +1298,18 @@ func _test_game() -> void:
 			and game.hud._result.text == "На складе 50 кристаллов."
 			and game.sim.delivered_crystals < 50, "50 on-hand triggers and is shown in the finale before 50 cumulative deliveries"):
 		return
+	var ledger:Label=game.hud._ledger;var button:Button=game.hud._ledger_button
+	if not _expect(not ledger.visible and button.is_visible_in_tree() and game.hud._report_scene.visible,"compact finale includes optional base ledger"):return
+	button.pressed.emit()
+	if not _expect(ledger.is_visible_in_tree() and ledger.text.contains("Склад: ЭК 50") and ledger.text.contains("Доставлено добычи: %d ЭК"%game.sim.delivered_crystals) and not ledger.text.contains("Остаток воздуха:") and not ledger.get_global_rect().intersects(game.hud._report_scene.get_global_rect()),"finale has no invented air, separates real cargo receipts and stored stock"):return
+	button.pressed.emit()
 	var cfg := ConfigFile.new()
 	if not _expect(cfg.load(game.SAVE_PATH) == OK and cfg.get_value("campaign", "completed").size() == 33, "all thirty-three wins persisted"):
 		return
 	game.hud.restart_requested.emit()
 	if not _expect(not game.sim.finished and game.sim.delivered_crystals == 0, "restart resets selected mission"):
 		return
-	print("CAMPAIGN_PLAYTHROUGH_OK 33/33")
+	print("M25_EARNED_PROFILE_FINALE_OK" if "finale-replay" in OS.get_cmdline_user_args() else "CAMPAIGN_PLAYTHROUGH_OK 33/33")
 	quit(0)
 
 func _start(game, id: String) -> void:
@@ -1250,6 +1325,31 @@ func _win(game, id: String) -> bool:
 	game._process(0.0)
 	print(id, " completed=", game.sim.finished, " delivered=", game.sim.delivered_crystals, " ore=", game.sim.ore, " crystals=", game.sim.crystals, " rescued=", game.sim.rescued, " note=",game.sim.message)
 	return _expect(game.sim.finished and game.completed.has(id), "mission victory: " + id)
+
+func _mine_hot_stuff_safely(game) -> bool:
+	var cap: Vector2i = game.sim.resource_priority.get("lava_pocket_seam", Vector2i(-1,-1))
+	game.hud.priority_requested.emit("prioritize_haul")
+	# At most 47 × 90 steps = 211.5 seconds of the same original driver
+	# delta, no more than the old four 260-step waves plus 160-second wait.
+	for wave in 47:
+		if game.sim.finished or game.sim.failed:
+			break
+		game._update_fog()
+		var candidates: Array = []
+		for p in game.sim.revealed:
+			if p == cap or game.sim.cells.get(p) != "crystal" or game.sim.queued.has(p):
+				continue
+			if game.sim._route(game.sim.base,p,true,false,false,true) != null:
+				candidates.append(p)
+		candidates.sort_custom(func(a,b):return a.distance_squared_to(game.sim.base)<b.distance_squared_to(game.sim.base))
+		for p in candidates.slice(0,maxi(0,8-game.sim.queued.size())):
+			_order(game,"dig",p)
+		_ticks(game,90)
+	if cap != Vector2i(-1,-1):
+		if not _expect(game.sim.staged_seam_remaining(cap)==4 and game.sim.cells[cap]=="crystal" and not game.sim.revealed.has(Vector2i(24,14)), "standard Hot Stuff route leaves the optional hazardous cap intact"):
+			return false
+	print("M24_SAFE_CAMPAIGN_ROUTE stock=",game.sim.crystals," delivered=",game.sim.delivered_crystals," air=",game.sim.oxygen_remaining," tick=",game.sim.elapsed_ticks)
+	return _expect(game.sim.finished and not game.sim.failed, "Hot Stuff safe surveyed mining and haulage completes within the original driver budget")
 
 func _dig_all(game, wave_limit: int = 4) -> void:
 	for wave in wave_limit:

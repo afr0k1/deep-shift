@@ -43,7 +43,13 @@ func go():
 		assert(g.sim.revealed.has(c));cell(c,KEY_1)
 	clock_until("M01 honest unlock",func():return g.sim.finished and g.completed.has("m01"),510.)
 	g._process(.01);await process_frame;await process_frame
-	input_click(g.hud._report_menu.get_global_rect().get_center());await process_frame
+	if "new-branch" in OS.get_cmdline_user_args():
+		await preload("res://tests/support/campaign_branch_checks.gd").verify(self,g,["m02","m03"],true)
+		var list_button:Button
+		for node in g.menu._content.get_children():
+			if node is Button and node.text=="Кампания":list_button=node
+		input_click(list_button.get_global_rect().get_center());await process_frame;await process_frame
+	else:input_click(g.hud._report_menu.get_global_rect().get_center());await process_frame
 	assert(g.menu.visible and g.menu._page=="mission" and root.gui_get_focus_owner()==g.menu._rows[1])
 	assert(g.menu._brief.get_child(0).get_child(2).text == Campaign.entry("m02",g.completed).objective)
 	await shot("00-M01-to-M02")
@@ -135,6 +141,10 @@ func go():
 	assert(g.menu.visible);input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame
 	assert(g.current_id=="m02" and g.sim.ore==ore and g.sim.crystals==crystals and g.sim.construction_sites.has(PLANT))
 	assert(site_before==g.sim.construction_sites[PLANT] and workers_before==g.sim.workers.map(func(w):return [w.state,w.cargo,w.supply_site,w.cell]))
+	if "write-failure-seed" in OS.get_cmdline_user_args():
+		assert(g.completed==["m01"] and not g.sim.finished and FileAccess.file_exists(Save.SLOT))
+		print("CAMPAIGN_SAVE_FAILURE_NATIVE_SEED: M01 earned, M02 F5 in physical construction")
+		quit();return
 	clock_until("powered station and victory",func():return g.sim.finished and g.sim.structures[PLANT].powered,180.)
 	assert(g._power_arrival.active() and not g.hud._victory.visible)
 	for i in 24:g._process(1./30.)
@@ -145,4 +155,21 @@ func go():
 	assert(g.sim.workers.size()==starters+(1 if recruited else 0))
 	print("M02_REINFORCEMENT_ROUTE_MODE ", "with recruit" if recruited else "no recruit",", crew ",g.sim.workers.size())
 	print("M02_STANDARD_VIEW_OK ",diary," camera=",g.world.cam.position," ore=",g.sim.ore," crystal=",g.sim.crystals)
+	if "old-branch" in OS.get_cmdline_user_args() or "new-branch" in OS.get_cmdline_user_args():
+		assert(g.completed==["m01","m02"] and not Campaign.entry("m04",["m01"]).unlocked and Campaign.entry("m04",g.completed).unlocked)
+		var unchanged:=FileAccess.get_file_as_bytes(Save.SLOT)
+		if "old-branch" in OS.get_cmdline_user_args():
+			input_click(g.hud._report_menu.get_global_rect().get_center());await process_frame;await process_frame
+			assert(g.menu._page=="mission" and root.gui_get_focus_owner()==g.menu._rows[2]);print("M02_OLD_RESULT_POINTS_TO_OLD_SIBLING_OK")
+		else:
+			await preload("res://tests/support/campaign_branch_checks.gd").verify(self,g,["m04","m05","m06"],true)
+			assert(g.menu._rows[2].text=="• 03" and g.menu._rows[6].text=="○ 07")
+			input_click(g.menu._rows[5].get_global_rect().get_center());await process_frame
+			var start:Button
+			for node in g.menu._brief.get_child(0).get_children():
+				if node is Button and node.text=="Начать вылазку":start=node
+			assert(start!=null and not start.disabled);input_click(start.get_global_rect().get_center());await process_frame
+			assert(g.current_id=="m06" and g.completed==["m01","m02"] and g._opened_by_report.is_empty() and g.hud._report_menu.text=="К списку миссий")
+			print("M02_CHOSE_ALTERNATE_NEW_EXPEDITION_M06_OK")
+		assert(unchanged==FileAccess.get_file_as_bytes(Save.SLOT))
 	g.queue_free();await process_frame;await process_frame;quit()

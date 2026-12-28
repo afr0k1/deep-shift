@@ -83,7 +83,8 @@ func go():
 	g=Game.instantiate();root.add_child(g);await process_frame;g.set_process(false)
 	var args:=OS.get_cmdline_user_args()
 	if "write" in args:
-		g.completed=Campaign.PLAYABLE.keys();g._show_menu();await process_frame
+		if not Campaign.entry("m21",g.completed).unlocked:g.completed=Campaign.PLAYABLE.keys()
+		g._show_menu();await process_frame
 		await launch_row(20);g.set_process(false)
 		if not check(g.current_id=="m21" and g.sim.vehicle_parking,"fresh actual flight mission unavailable"):return
 		if g.sim.auto_collect:

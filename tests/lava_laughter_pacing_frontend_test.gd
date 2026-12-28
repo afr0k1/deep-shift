@@ -42,6 +42,8 @@ func _check_route(route: String) -> void:
 	if defended:
 		act("power_station",Vector2i(3,7))
 		act("energy_fence",Vector2i(4,8))
+		assert(not game.sim.structures.has(Vector2i(4,8)) and game.sim.construction_sites[Vector2i(4,8)].portable_fence)
+		assert(check(func():return game.sim.structures.get(Vector2i(4,8),{}).get("powered",false)))
 		assert(game.sim.structures[Vector2i(4,8)].kind == "energy_fence" and game.sim.structures[Vector2i(4,8)].powered)
 	var far := Vector2i(13,10) if route == "campaign" else Vector2i(13,14)
 	var untouched := Vector2i(13,14) if route == "campaign" else Vector2i(13,10)
@@ -87,7 +89,7 @@ func _check_route(route: String) -> void:
 			if game.sim.finished or game.sim.failed: break
 			tick()
 			if not preserved_second and game.sim.stock_lava_ambushes[1].triggered:
-				assert(game.sim.monsters.size() == 2 and game.sim.monsters[1].state == "warning")
+				assert(game.sim.monsters.filter(func(m):return m.den==SECOND and m.state=="warning").size()==1)
 				var snapshot := [game.sim.oxygen_remaining, game.sim.crystals, game.sim.monsters.duplicate(true), game.sim.stock_lava_ambushes.duplicate(true)]
 				mark("Live second warning just before Save")
 				resume()
@@ -95,9 +97,9 @@ func _check_route(route: String) -> void:
 				preserved_second = true
 		if game.sim.finished or game.sim.failed: break
 	mark("RESULT "+route+" won="+str(game.sim.finished)+" lost="+str(game.sim.failed))
-	assert(preserved_second and game.sim.monsters.size() == 2 and game.sim.monsters.all(func(m): return m.kind == "lava") and game.sim.population_slug.is_empty())
+	assert(preserved_second and game.sim.monsters.filter(func(m):return m.den in [FIRST,SECOND]).size() == 2 and game.sim.monsters.all(func(m): return m.kind == "lava") and game.sim.population_slug.is_empty())
 	assert(game.sim.active_worker_count() == 7 and game.sim.cells[untouched] == "wall")
-	assert(game.sim.finished and game.sim.crystals == 30 and not game.sim.failed and game.sim.rescued == 0 and game.sim.oxygen_remaining >= 85.0)
+	assert(game.sim.finished and game.sim.crystals == 30 and not game.sim.failed and game.sim.rescued == 0 and game.sim.oxygen_remaining >= (85.0 if defended else 65.0))
 	if not defended:
 		# Extra real deliveries compensate for losses to monsters: 30 historical
 		# deliveries is not a victory, and no fence or Support was required.
@@ -110,6 +112,9 @@ func _check_route(route: String) -> void:
 
 func _check_legacy_gate(version: int) -> void:
 	var gate := Vector2i(13,10)
+	# Migration-only test: start from an actual pre-meal format, not a
+	# current layout with later vehicle/seam/chamber markers mislabeled v27.
+	assert(Save.restore(game.sim,Save.read_slot("res://tests/fixtures/pre_lava_meal_m17_v31.rrs")))
 	game.sim.work_tempo = Tempo.LEGACY
 	game.sim.set_classic_lava_meal(false) # old slots retain the pre-meal schema
 	act("dig",gate)
@@ -117,6 +122,7 @@ func _check_legacy_gate(version: int) -> void:
 	var index: int = game.sim.workers.find_custom(func(w): return w.target == gate and w.state == "digging")
 	assert(index >= 0)
 	var progress: float = game.sim.workers[index].progress
+	var original_creatures:Array=game.sim.monsters.duplicate(true)
 	var slot := Save.capture("m17",game.sim)
 	slot.version = version
 	var bytes := var_to_bytes(slot)
@@ -128,7 +134,7 @@ func _check_legacy_gate(version: int) -> void:
 	file.close()
 	resume(Tempo.LEGACY)
 	var worker: Dictionary = game.sim.workers[index]
-	assert(worker.target == gate and worker.progress == progress and game.sim.monsters.is_empty())
+	assert(worker.target == gate and worker.progress == progress and game.sim.monsters==original_creatures and not game.sim.resource_priority.has("eastern_lava_chamber"))
 	var duration: float = game.sim._dig_duration(worker)
 	assert(is_equal_approx(duration/Tempo.CLOCK_RATE,1.5625))
 	game.sim.advance(duration * (1.0-progress) + .1)

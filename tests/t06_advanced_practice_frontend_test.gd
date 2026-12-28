@@ -69,8 +69,15 @@ func _test() -> void:
 	var rotor:Node3D=job.model.find_child("VentRotorLeft",true,false)
 	assert(rotor!=null and rotor.is_visible_in_tree())
 	var rotor_pose:=rotor.basis
+	# Industrial mechanisms use active simulation time, not wall time.
+	# This test disables the main process; drive and render genuine ticks.
+	var rotor_ticks:int=game.sim.elapsed_ticks
 	await create_timer(.15).timeout
-	assert(not rotor.basis.is_equal_approx(rotor_pose))
+	assert(game.sim.elapsed_ticks==rotor_ticks and rotor.basis.is_equal_approx(rotor_pose))
+	for frame in 5:
+		game.sim.advance(1./30.)
+		game.world.render(game.sim,1./30.)
+	assert(game.sim.elapsed_ticks==rotor_ticks+5 and not rotor.basis.is_equal_approx(rotor_pose))
 	print("SUPPORT_STATION_ASSEMBLY_OK actual charged site, exact modules, visible operational intake, pause")
 	assert(not game.sim.finished)
 	act("road",Road)
@@ -110,7 +117,7 @@ func _test() -> void:
 	assert(wait_until(func(): return game.sim.finished,135))
 	game._process(0.0)
 	assert(game.sim.structures[Super].kind=="super_teleport" and game.sim.structures[Super].powered and game.completed.is_empty())
-	assert(Save.read_slot()==primary_slot and Save.read_checkpoint("t06")==primary_slot and not FileAccess.file_exists(game.SAVE_PATH))
+	assert(Save.read_slot()==primary_slot and Save.read_checkpoint("t06")==primary_slot and game.completed_practices==[Campaign.ADVANCED_PRACTICE_ID] and preload("res://game/campaign_slots.gd").profile(1).practices==[Campaign.ADVANCED_PRACTICE_ID])
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty() and args[-1].ends_with(".png") and DisplayServer.get_name()!="headless":
 		var center := Vector3(3.9,0.0,3.8)

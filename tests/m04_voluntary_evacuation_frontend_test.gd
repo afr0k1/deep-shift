@@ -51,6 +51,17 @@ func go():
 		await upgrade(0)
 		clock_until("actual belt qualification for named veteran",func():return g.sim.workers[0].belt_level==1,20.)
 		await rename_actual(0,NAME)
+		# Naming focuses a close camera on the worker. Save there; a genuine
+		# cold Continue starts in the ordinary campaign framing.
+		key(KEY_F5)
+		var saved:=Save.read_slot()
+		assert(saved.worker_names[0]==NAME and saved.service.name_edits[0].text==NAME)
+		print("M04_VOLUNTARY_M03_TRAINING_SAVED real belt and name")
+		quit();return
+	if "graduate" in args:
+		input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame
+		g.set_process(false);g._process(0.)
+		assert(g.current_id=="m03" and g._worker_names.get(0)==NAME and g.sim.workers[0].belt_level==1)
 		for c in [Vector2i(3,7),Vector2i(10,1),Vector2i(8,3),Vector2i(12,3),Vector2i(13,4)]:cell(c,KEY_1)
 		clock_until("actual M03 victory with named worker",func():return g.sim.finished and g.completed.has("m03"),180.)
 		assert(g.sim.crystals==5 and g.crew_service.roster[ID]==1<<Crew.BELT_SHIFT and g.crew_service.name_of(ID)==NAME)
@@ -80,7 +91,7 @@ func go():
 		assert(is_equal_approx(g.sim.oxygen_rate(),-1.0) and not g.sim.shield_enabled and g.hud._operations.text.contains("/2"))
 		assert(not g.world.miners[count].visible)
 		var site:Vector2i=g.sim.workers[count].cell
-		assert(g.sim._reinforcement_bay(g.sim.base)==site or not g.sim.workers.any(func(w):return w.state!="evacuated" and w.cell==site))
+		assert(g.sim._reinforcement_bay(g.sim.base)==site and not g.sim.workers.any(func(w):return w.state!="evacuated" and w.cell==site))
 		key(KEY_F5)
 		var slot:=Save.read_slot()
 		assert(slot.state.resource_priority.voluntary_evacuation and slot.state.workers[count].state=="evacuated" and not slot.state.workers[count].has("shield"))
@@ -95,6 +106,26 @@ func go():
 					for w in bad.state.workers:w.state="evacuated";w.target=Vector2i(-1,-1);w.path=[];w.cargo="";w.cargo_units=[]
 			assert(Save._prepare(bad).is_empty(),invalid)
 		print("M04_VOLUNTARY_DEPARTURE_SAVE_OK actual named veteran, no shield damage, active 3→2, rate -1.5→-1, modal cancellation and safe saved")
+		quit();return
+	if "refill-bay" in args:
+		input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame
+		g.set_process(false);g._process(0.)
+		var old:int=g.crew_service.assigned.keys()[0]
+		var site:Vector2i=g.sim.workers[old].cell
+		var before:int=g.sim.workers.size()
+		assert(g.sim.active_worker_count()==2 and g.sim.workers[old].state=="evacuated")
+		assert(g.sim._reinforcement_bay(g.sim.base)==site)
+		var b:Button=g.hud._main_recruit_button
+		assert(b.is_visible_in_tree() and not b.disabled)
+		input_click(b.get_global_rect().get_center())
+		clock_until("replace crew through evacuated bay",func():return g.sim.active_worker_count()==3,10.)
+		assert(g.sim.workers[before].cell==site and g.sim.workers[before].state=="idle")
+		assert(not g.world.miners[old].visible and g.world.miners[before].visible)
+		assert(g.crew_service.assigned.get(before,"")!=ID and g.crew_service.safe[old])
+		key(KEY_F5)
+		var data:=Save.read_slot()
+		assert(data.state.workers[old].state=="evacuated" and data.state.workers[before].cell==site)
+		print("M04_VOLUNTARY_REFILL_BAY_OK evacuated bay reused at ",site,"; old hidden and identity not cloned")
 		quit();return
 	if "read" in args:
 		input_click(g.menu._continue_button.get_global_rect().get_center());await process_frame;g.set_process(false);g._process(0.)

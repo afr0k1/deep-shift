@@ -37,7 +37,9 @@ func _initialize() -> void:
 	for tile in sim.cells:
 		sim.revealed[tile] = true
 	assert(not sim.request_stationary_mining_pulse(laser,gem))
+	assert(sim.expedition_walls_opened()==0)
 	assert(sim.request_stationary_mining_pulse(laser,ore) and sim.piles[ore].ore == 1)
+	assert(sim.expedition_history=={"walls":{ore:"ore"}})
 	assert(sim.crystals == 4 and sim.stationary_mining_pulses(laser) == 1)
 	assert(sim.discharged_crystals==0)
 	assert(Save.write_slot("m-laser",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
@@ -48,6 +50,7 @@ func _initialize() -> void:
 	sim.action_at(laser,"upgrade")
 	assert(sim.structures[laser].level == 2 and sim.studs == 0 and sim.stationary_mining_capacity(laser) == 4)
 	assert(sim.request_stationary_mining_pulse(laser,wall) and sim.stationary_mining_pulses(laser) == 3 and sim.crystals == 3)
+	assert(sim.expedition_history=={"walls":{ore:"ore",gem:"crystal",wall:"wall"}})
 	assert(sim.discharged_crystals==1)
 	Save.delete_slot(file)
 	print("PASS: stationary laser actual stud construction, power/fog rejection, physical deposits and charge save")

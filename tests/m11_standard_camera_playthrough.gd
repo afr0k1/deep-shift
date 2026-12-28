@@ -1,19 +1,35 @@
-extends "support/screen_player.gd"
+extends "res://tests/m17_m19_standard_camera_routes.gd"
 func go():
-	root.size=Vector2i(1280,720);captures=DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().is_empty()
+	root.size=Vector2i(1280,720);captures=DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().is_empty() and OS.get_cmdline_user_args()[-1].is_absolute_path()
 	g=Game.instantiate();root.add_child(g);await process_frame
 	# Use an actual earned campaign profile (the previous campaign_playthrough suite
 	# persists one). No mission flags, resources or worker state are injected here.
 	assert(Campaign.entry("m11",g.completed).unlocked,"An already-earned M11 unlock is required")
-	await launch_row(10)
+	await launch_row(10,true)
 	assert(g.current_id=="m11" and g.world.view_mode=="top")
 	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	g.set_process(false);g._process(0.);assert(not g.sim.revealed.has(Campaign.WATER_LOT_FAR_DOCK) and not g.world.buildings.has(Campaign.WATER_LOT_FAR_DOCK));await shot("01-start")
-	var stock=[Vector2i(2,6), Vector2i(4,6), Vector2i(6,6), Vector2i(5,7), Vector2i(6,8), Vector2i(5,9), Vector2i(2,2), Vector2i(4,2), Vector2i(6,2), Vector2i(8,2), Vector2i(3,3), Vector2i(5,3), Vector2i(7,3), Vector2i(7,5), Vector2i(8,5)]
+	var stock=[Vector2i(2,6), Vector2i(4,6), Vector2i(6,6), Vector2i(5,7), Vector2i(6,8), Vector2i(5,9), Vector2i(3,3), Vector2i(5,3), Vector2i(7,3), Vector2i(7,5), Vector2i(8,5), Vector2i(8,7)]
 	if OS.get_environment("DEEP_SHIFT_TEST_NEAR_SHORE")=="1":
-		for c in stock:cell(c,KEY_1)
-		clock_until("near shore wins without opening dock",func():return g.sim.finished and g.sim.crystals==15,145.)
-		assert(not g.sim.revealed.has(Campaign.WATER_LOT_FAR_DOCK) and g.sim.water_rescued==0)
+		var faces:=Campaign.WATER_LOT_HARD_FACES
+		point(g.sim.base,KEY_7)
+		clock_until("Store II paid with ore only",func():return g.sim.structures[g.sim.base].level==2,20.)
+		assert(g.sim.ore==10 and g.sim.crystals==0)
+		point(g.sim.base);await process_frame
+		var graduate:Button=g.hud._explosives_action;assert(graduate.is_visible_in_tree() and not graduate.disabled)
+		input_click(graduate.get_global_rect().get_center());await process_frame
+		clock_until("first local graduate",func():return g.sim.workers.any(func(w):return w.get("explosives_expert",false)),22.)
+		point(Vector2i(6,4));clock_until("ordinary ore exposes remaining hard faces",func():return g.sim.revealed.has(faces[2]) and g.sim.cells[Vector2i(6,4)] in ["floor","rubble"],25.)
+		for c in faces:point(c,KEY_9)
+		for c in stock:point(c)
+		clock_until("all four hard pockets open and twelve ordinary receipts",func():return g.sim.blast_count==4 and g.sim.crystals==12,99.)
+		for c in faces.slice(0,2):point(c+Vector2i.UP)
+		clock_until("fourteen real receipts not victory",func():return g.sim.crystals==14,35.)
+		assert(not g.sim.finished and g.sim.delivered_crystals==14)
+		point(faces[2]+Vector2i.UP)
+		clock_until("near shore wins without opening dock",func():return g.sim.finished and g.sim.crystals==15,38.)
+		assert(g.sim.delivered_crystals==15 and g.sim.blast_count==4 and not g.sim.revealed.has(Campaign.WATER_LOT_FAR_DOCK) and g.sim.water_rescued==0)
+		await optional_report()
 		print("M11_NEAR_ONLY_OK ",root.size," oxygen=",g.sim.oxygen_remaining)
 		quit();return
 	for c in stock.slice(0,6):cell(c,KEY_1)
@@ -67,9 +83,12 @@ func go():
 
 
 	for c in stock.slice(6):cell(c,KEY_1)
-	clock_until("14 stock",func():return g.sim.crystals==14,50.)
+	for c in [Vector2i(17,3),Vector2i(16,4),Vector2i(15,6)]:point(c)
+	clock_until("14 stock",func():return g.sim.crystals==14,75.)
+	assert(g.sim.crystals==14 and g.sim.delivered_crystals==16 and not g.sim.finished)
 	cell(Vector2i(13,5),KEY_1)
 	clock_until("M11 victory",func():return g.sim.finished and g.sim.crystals==15,40.)
+	await optional_report()
 	await shot("04-victory");print("M11_ALL_OK oxygen=",g.sim.oxygen_remaining);quit()
 func road(c:Vector2i):
 	for attempt in 6:
@@ -122,3 +141,6 @@ func shot(title:String):
 						else:rect=rect.expand(pix)
 			print("VISIBLE_BOAT_PX ",rect.size)
 	await super.shot(title)
+
+func optional_report():
+	if "report" in OS.get_cmdline_user_args():await preload("res://tests/support/ferry_report_checks.gd").verify(self,g)

@@ -86,7 +86,7 @@ func render(sim) -> void:
 		if before == step: continue
 		var new_deposit: bool = not before.is_empty() and before[0]==step[0] and int(before[1])<int(step[1])
 		_clear(cell)
-		var frame: Node3D = _art.site(info.kind, info.delivered, info.total,step[3],step[4],material_factory)
+		var frame: Node3D = _art.equipment_drop_marker() if info.get("portable_fence",false) else _art.site(info.kind, info.delivered, info.total,step[3],step[4],material_factory)
 		add_child(frame)
 		frame.position = Vector3(cell.x,0.025,cell.y)
 		var pad_facing:Vector2i=step[5]
@@ -108,7 +108,7 @@ func render(sim) -> void:
 						var just_placed:=not before.is_empty() and int(before[6])<=i
 						phases[i]={"start":clock if just_placed else clock-BARRIER_DEPLOY_SECONDS,
 							"hand":hands.pop_front() if just_placed and not hands.is_empty() else null}
-		elif not _barrier_time.has(cell):
+		elif not info.get("portable_fence",false) and not _barrier_time.has(cell):
 			_barrier_time[cell]=clock if not fresh_scene and int(step[1])==0 else clock-BARRIER_DEPLOY_SECONDS
 		if new_deposit:
 			var release:=_released_by_material(sim,cell)

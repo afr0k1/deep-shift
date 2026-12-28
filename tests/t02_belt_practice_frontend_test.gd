@@ -32,8 +32,15 @@ func _test() -> void:
 	assert(miner.cell != game.sim.base and miner.progress == 0.0 and miner.belt_level == 0)
 	assert(until(func(): return miner.progress > 0.2,12.0))
 	assert(miner.cell == game.sim.base and miner.belt_level == 0 and not game.sim.finished)
+	var manual:Dictionary={}
+	if "--manual-view" in OS.get_cmdline_user_args():
+		for pressed in [true,false]:
+			var e:=InputEventKey.new();e.keycode=KEY_RIGHT;e.physical_keycode=KEY_RIGHT;e.pressed=pressed;root.push_input(e,true)
+		manual=game.world.manual_top_focus()
+		assert(not manual.is_empty())
 	game.hud.save_requested.emit()
 	var saved := Save.read_slot(game.BELT_PRACTICE_SLOT)
+	if not manual.is_empty():assert(saved.manual_focus==manual and not original.has("manual_focus"))
 	assert(saved.mission_id == "t11" and saved.state.workers[0].progress > 0.2)
 	assert(Save.write_slot("t02",game.sim,"user://bad_belt.rrs") == ERR_INVALID_DATA)
 	var impossible := saved.duplicate(true)
@@ -42,6 +49,7 @@ func _test() -> void:
 	assert(Save.read_slot() == original and Save.read_checkpoint("t02") == original)
 	game.hud.menu_requested.emit()
 	open_practice("Продолжить практику")
+	if not manual.is_empty():assert(game.world.manual_top_focus().at.is_equal_approx(manual.at))
 	miner = game.sim.workers[0]
 	assert(miner.state == "upgrading_belt" and miner.belt_level == 0 and miner.progress == saved.state.workers[0].progress)
 	assert(until(func(): return miner.belt_level == 1, 8.0))
@@ -66,7 +74,7 @@ func _test() -> void:
 	assert(until(func(): return game.sim.cells[Vector2i(5,2)] == "floor", 30.0))
 	game.world.tile_pressed.emit(Vector2i(6,2))
 	assert(until(func(): return game.sim.finished, 35.0) and game.sim.crystals == 1)
-	assert(game.completed.is_empty() and not FileAccess.file_exists(game.SAVE_PATH))
+	assert(game.completed.is_empty() and game.completed_practices==[Campaign.BELT_PRACTICE_ID] and preload("res://game/campaign_slots.gd").profile(1).practices==[Campaign.BELT_PRACTICE_ID])
 	game.hud.menu_requested.emit()
 	game.menu.continue_requested.emit()
 	assert(game.current_id == "t02" and not game.sim.workers[0].has("belt_level"))

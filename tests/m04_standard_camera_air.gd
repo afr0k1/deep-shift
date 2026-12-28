@@ -30,6 +30,7 @@ func go():
  assert(g.sim.oxygen_remaining==0. and not g.sim.finished and g.hud._victory.visible)
  print("M04_LOSS crew=",g.sim.workers.size()," sim=",g.sim.elapsed_active_seconds()," reason=",g.hud._result.text)
  assert(g.hud._report_heading.text=="Воздух закончился" and g.hud._result.text.contains("генератор"))
+ await check_ledger("0%",g.sim.workers.size())
  await shot("air-failure")
  await process_frame;input_click(g.hud._report_replay.get_global_rect().get_center());await process_frame
  assert(g.current_id=="m04" and not g.sim.failed and g.sim.oxygen_remaining>84.)
@@ -43,7 +44,28 @@ func go():
  assert(g.sim.structures[Support].powered and not g.sim.failed and g.sim.delivered_crystals==0 and g.hud._victory.visible)
  print("M04_WIN air=",g.sim.oxygen_remaining," sim=",g.sim.elapsed_active_seconds()," result=",g.hud._result.text)
  assert(g.hud._result.text.contains("жизнеобеспечения запитана"))
+ await check_ledger("%d%%"%roundi(g.sim.oxygen_remaining/g.sim.oxygen_capacity*100.),g.sim.active_worker_count())
  await shot("air-win")
  print("ICE_EXPEDITION_FOOTFALL ",g.current_id," ",boot_counts)
  assert(boot_counts.get("frost",0)>0 and g.world._frozen_geology)
  quit()
+
+func check_ledger(air:String,crew:int):
+ var h=g.hud;var s=g.sim;var state:=[s.elapsed_ticks,s.crystals,s.ore,s.delivered_crystals,s.oxygen_remaining,s.workers.duplicate(true)]
+ assert(not h._ledger.visible and h._ledger_button.is_visible_in_tree());input_click(h._ledger_button.get_global_rect().get_center());await process_frame
+ assert(h._ledger.is_visible_in_tree() and h._ledger.text.contains("Остаток воздуха: "+air) and h._ledger.text.contains("В строю: %d"%crew))
+ assert(s.expedition_walls_opened()==0 and h._ledger.text.contains("Стен вскрыто работами: 0"))
+ for dim in [Vector2i(800,480),Vector2i(1024,600),Vector2i(1280,720),Vector2i(1366,768),Vector2i(1920,1080),Vector2i(2560,1080)]:
+  root.size=dim;await process_frame
+  for density in ["compact","auto","large"]:
+   h.set_ui_scale(density);await process_frame
+   var pane:Rect2=h._victory.get_global_rect();var used:Array=[]
+   assert(root.get_visible_rect().encloses(pane))
+   for c in [h._ledger_button,h._report_badge,h._report_heading,h._result,h._ledger,h._report_runtime,h._report_survey,h._report_replay,h._report_menu]:
+    var box:Rect2=c.get_global_rect();assert(pane.encloses(box) and used.all(func(r):return not r.intersects(box)),str([dim,density,c.text,box]));used.append(box)
+   for line in h._ledger.text.split("\n"):
+    assert(h._ledger.get_theme_font("font").get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,h._ledger.get_theme_font_size("font_size")).x<h._ledger.size.x)
+ print("M04_LEDGER_REAL ",h._ledger.text)
+ root.size=Vector2i(1280,720);h.set_ui_scale("auto");await process_frame
+ input_click(h._ledger_button.get_global_rect().get_center());await process_frame;assert(not h._ledger.visible)
+ assert(state==[s.elapsed_ticks,s.crystals,s.ore,s.delivered_crystals,s.oxygen_remaining,s.workers])

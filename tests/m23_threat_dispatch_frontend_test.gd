@@ -39,7 +39,7 @@ func go():
 	await launch_row(22);g.set_process(false);g._process(0.)
 	assert(g.current_id=="m23" and g.sim.crystals==3 and g._threat_notices.is_empty() and not hud._rescue_notice_badge.visible)
 	g.sim.threat_dispatch.connect(func(kind,site,creature,_actor):events.append({"kind":kind,"site":site,"creature":creature,"visible":g.sim.revealed.has(site),"tick":g.sim.elapsed_ticks}))
-	act("power_station",PLANT23);act("energy_fence",FENCE23)
+	act("power_station",PLANT23);act("energy_fence",FENCE23);act("dig",Vector2i(2,10))
 	for p in [Vector2i(4,4),Vector2i(6,4),Vector2i(8,4),Vector2i(4,2),Vector2i(6,2)]:
 		act("dig",p)
 		clock_until("ordinary seam "+str(p),func():return g.sim.cells[p] in ["floor","rubble"],45.)

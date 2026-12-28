@@ -7,7 +7,7 @@ var _spark := SphereMesh.new()
 var _blue := StandardMaterial3D.new()
 var _white := StandardMaterial3D.new()
 
-func _init(warm:=false)->void:
+func _init(warm:=false,radiant:=false)->void:
 	_beam.size=Vector3.ONE
 	_spark.radius=.5
 	_spark.height=1.
@@ -15,8 +15,8 @@ func _init(warm:=false)->void:
 	_spark.rings=4
 	for mat in [_blue,_white]:
 		mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	_blue.albedo_color=Color("f6aa39") if warm else Color("4fcbea")
-	_white.albedo_color=Color("fff0af") if warm else Color("d9fcff")
+	_blue.albedo_color=Color("c48bfa") if radiant else Color("f6aa39") if warm else Color("4fcbea")
+	_white.albedo_color=Color("fff1ff") if radiant else Color("fff0af") if warm else Color("d9fcff")
 
 func create()->Node3D:
 	var root:=Node3D.new()

@@ -53,6 +53,9 @@ func _test() -> void:
 	assert(game.hud._explosives_action.visible and game.hud._explosives_action.disabled)
 	act("upgrade",Depot)
 	assert(game.sim.structures[Depot].level==2 and game.sim.ore==15)
+	if "personal-school" in OS.get_cmdline_user_args():
+		game.hud.save_requested.emit();assert(Save.read_slot().state.structures[Depot].level==2)
+		print("PERSONAL_M06_SCHOOL_OK actual 20 ore and paid Tool Store II, no qualification seeded");quit();return
 	train_specialist()
 	act("dynamite",Barrier)
 	assert(game.sim.queued.has(Barrier))
@@ -97,6 +100,8 @@ func _test() -> void:
 	assert(not game.sim.strict_driver and not game.sim.strict_explosives_training and game.hud._objective.text.contains("возвращается"))
 	assert(until(func(): return game.sim.finished,60))
 	assert(game.sim.workers.any(func(w): return w.get("recovery_rig",false) and not w.get("driver",false) and w.cell == Depot))
+	if "report" in OS.get_cmdline_user_args():
+		await preload("res://tests/support/recovery_report_checks.gd").verify(self,game,"Машина на базе","Small Digger вернулся на базу.")
 	print("M06_GENUINE_LEGACY_RECOVERY_OK")
 	quit()
 

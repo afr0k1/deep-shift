@@ -1,0 +1,8 @@
+# Optional ferry rescue in the mission report
+
+Water Lot Of Fun and Fire ’n Water require crystals on hand. A successful optional Rapid Rider rescue used to produce exactly the same generic victory heading as a dry finish. The report now acknowledges the ferried miner, and lists stock/target alongside the unmodified delivered tally. For example, on M11 the crew stored 15/15 but physically delivered 17, since vehicle procurement consumed crystals. Only the existing disembarkation counter proves a rescue: ordering a hull or uncovering the far shore is not sufficient. No new score, rescue trigger or save field. A dry route does not claim that anyone was ferried. Mandatory rescue, defeat and finale branches take precedence.
+
+Normal screen input on a legitimately unlocked campaign profile:
+* M11: stayed on the near bank to win with the far docks still unrevealed; independently opened and repowered the docks, trained a Sailor, ferried the miner and finished at 15/15. The dry report recorded 15 deliveries; the ferry report recorded 17.
+* M19: both northern dry route and boat rescue reached 35/35 after returning to the main menu and continuing from 34. Only the boat case earned the rescue heading. Dry and boat deliveries were 32 and 35 respectively, not confused with stock.
+* Each of the four final states was inspected in six viewport sizes × three HUD densities; titles and counts fit without overlapping other report controls. For an explicit fresh-start test, when the campaign row's default button is Continue, QA now clicks the actual adjacent Start Again button rather than retesting a previous checkpoint. Gameplay navigation itself is unchanged.

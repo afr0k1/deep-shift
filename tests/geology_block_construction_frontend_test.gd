@@ -64,12 +64,49 @@ func _test() -> void:
 	assert(game._dock_facing==Vector2i.RIGHT)
 	for rotation in 3: game.hud._dock_heading_button.pressed.emit()
 	assert(game._dock_facing==Vector2i.UP)
+	var raw_before:int=game.sim.ore
+	var ec_before:int=game.sim.crystals
 	_act(game,"ore_refinery",refinery)
 	assert(game.sim.structures.get(refinery,{}).get("powered",false))
+	if "workshop-budget" in args:assert(game.sim.ore==raw_before-20 and game.sim.crystals==ec_before-3 and game.sim.studs==0)
 	_act(game,"dig",refinery)
 	for goal in [1,2,3]:
 		game.hud._refinery_action.pressed.emit()
 		assert(_until(game,func(): return game.sim.studs == goal,1500),"not enough ore to finish refining: %s" % game.sim.message)
+	if "workshop-budget" in args:
+		print("THREE_BLOCK_BUDGET ore=",game.sim.ore," EC=",game.sim.crystals," roads=",game.sim.roads)
+		assert(game.sim.studs==3 and game.sim.ore<20 and game.sim.crystals>=3)
+		# The workshop crane needs a powered road. The western refinery uses the other branch.
+		_act(game,"road",Vector2i(3,7))
+		assert(game.sim.roads.get(Vector2i(3,7),false),game.sim.message)
+		var workshop:=Vector2i(4,7)
+		game.hud.select_mode("upgrade_station")
+		while game._dock_facing!=Vector2i.LEFT: game.hud._dock_heading_button.pressed.emit()
+		print("WORKSHOP_PREVIEW terms=",game.sim._construction_terms(workshop,"upgrade_station",Vector2i.LEFT))
+		_act(game,"upgrade_station",workshop)
+		assert(not game.sim.structures.has(workshop) and not game.sim.construction_sites.has(workshop) and game.sim.studs==3)
+		if game.sim.resource_priority.get("field_stud_refinery",false):
+			game.hud.select_mode("ore_refinery")
+			while game._dock_facing!=Vector2i.LEFT:game.hud._dock_heading_button.pressed.emit()
+			_act(game,"ore_refinery",workshop)
+			assert(game.sim.message.contains("4 блока") and not game.sim.construction_sites.has(workshop) and not game.sim.structures.has(workshop))
+			assert(game.sim.studs==3 and game.sim.crystals==5 and game.sim.ore==0)
+			print("REFINED_REFINERY_THREE_REJECTED after genuine first 20-ore refinery and three casts")
+		if "super-prepare" in args:
+			game.hud.save_requested.emit();assert(Save.read_slot().state.studs==3 and game.sim.ore==0 and game.sim.crystals==5)
+			print("SUPER_THREE_BLOCK_PREP_OK first paid refinery and three completed casts");quit();return
+		if game.sim.ore<5:
+			for seam in [Vector2i(5,6), Vector2i(7,6), Vector2i(7,8), Vector2i(8,8), Vector2i(1,3), Vector2i(11,10)]:
+				if game.sim.revealed.has(seam) and game.sim.cells.get(seam)=="ore": _act(game,"dig",seam)
+			assert(_until(game,func():return game.sim.ore>=5,2100),"extra real ore not collected")
+		_act(game,"dig",refinery)
+		game.hud._refinery_action.pressed.emit()
+		assert(_until(game,func(): return game.sim.studs==4,1500),"fourth refinery batch must finish")
+		assert(game.sim.ore<20 and game.sim.crystals>=3)
+		game.hud.save_requested.emit()
+		assert(Save.read_slot().get("mission_id")=="m18")
+		print("WORKSHOP_FOUR_BUDGET_OK actual ore=",game.sim.ore," ec=",game.sim.crystals," studs=",game.sim.studs," workshop=",workshop," terms=",game.sim._construction_terms(workshop,"upgrade_station",Vector2i.LEFT))
+		quit();return
 	var initial_crystals: int = game.sim.crystals
 	var initial_ore: int = game.sim.ore
 	assert(initial_ore < 15 and initial_crystals >= 3, "need fallback; %s ore, %s crystals" % [initial_ore,initial_crystals])
@@ -127,6 +164,9 @@ func _test() -> void:
 				var b:Vector3=game.world.miners[stationed[j]].position
 				var separation:=Vector2(a.x-b.x,a.z-b.z).length()
 				smallest_spacing=minf(smallest_spacing,separation)
+				if separation<.35:
+					print("SITE_SPACING_DIAG tick=",game.sim.elapsed_ticks," site=",game.sim.construction_sites.get(center,{})," slots=",game.world._construction_spots[center]," workers=",stationed.map(func(k):
+						var w:Dictionary=game.sim.workers[k];return [k,w.state,w.cell,w.pos,w.path.slice(0,2),game.world.miners[k].position,w.cargo,w.supply_site]))
 				assert(separation>=.35,"workers sharing a simulation cell must have distinct physical poses")
 				made_room=true
 		var centered:=_check_cold_spacing(game,center)

@@ -1,0 +1,18 @@
+# Reinforcement crews now compare real walking time
+
+The [Windows manual p27](https://brickshelf.com/gallery/AlphaPrime/RockRaiders/rock_raiders_pc_manual.pdf#page=27) identifies a hammer as the tool for reinforcing walls; [p41](https://brickshelf.com/gallery/AlphaPrime/RockRaiders/rock_raiders_pc_manual.pdf#page=41) describes faster movement on Power Paths. Kwingster's [first-hand Windows guide, sections 5 and 9](https://gamefaqs.gamespot.com/pc/197777-lego-rock-raiders/faqs/63181) distinguishes drilling from reinforcing exposed hard walls in It's A Hold Up and recommends ranking reinforcement above clearing in Frozen Frenzy. None specifies the first hammer's position or a stopwatch deadline for either authored Deep Shift wall.
+
+## What changed
+
+The dispatcher formerly assigned wall reinforcement by number of cells. Where walking speeds differ, it now compares eligible pedestrians by the game's actual movement-tick cost along surveyed paths, just as ordinary drilling does. Ties keep roster order. Geometry-only, vehicle and other jobs are unchanged; committed work is not interrupted. Uniform terrain still uses ordinary breadth-first routing. No equipment, charge, material, work-speed, starting stock or hazard time was changed.
+
+## Same-save comparisons
+
+Godot 4.8 headless through the real menu, movement, wall input, natural falls and F5/Continue. These are measurements of the remake, not the 1999 engine. Each fixed simulation tick is 1/30 simulation second; ordinary 1× frontend seconds include its existing 0.8 clock factor.
+
+* **M05:** after the natural ceiling and all three wall falls, two miners walked to (4,6) and (6,3). Before: miner 0 entered the triple rubble at (5,6), one step, finished in 135 ticks. After: miner 1 walked two clear steps via (6,4) and (6,5), finished in 105 ticks. The ceiling's two layers and the wall fall's three layers remained.
+* **M09:** on the exact same cold save after the third fall, the same miner moved from (6,13) to the same wall (8,12). Before: via triple debris (7,13), 172 ticks / 7.17 s at 1×. After: via clean (6,12), 105 ticks / 4.37 s at 1×. A true F5 partway through the first edge, then a different process's Continue, required 99 remaining ticks after the 6 already spent. No duplicated or lost reinforcement, stock, reveal or rubble.
+* Existing initial orders: M05 still closes in 179 ticks (5.967 simulation seconds) and prevents both the ceiling and the first wall fall; M09 still closes in 179 ticks after one layer and before the next two. Normal 5/5 deliveries on M05 and physical arrival at the Tunnel Transport on M09 also pass. Physical hammer trip and cold M15 route, M03's pending/cancelled braces and dig arbitration, all 33 scenarios, 48 archived saves and 18 HUD size/density combinations passed.
+* Separate throwaway experiment: enabled only the three established field-kit flags. Actual hammer access took 1.633 simulation seconds in both missions. The earliest M05 brace still completes at 10.00 s, after the 7.00 s ceiling; on M09 it still completes at 11.367 s after all three layers. The alternate M05 unbraced delivery and M09 transport route are still winnable, but this does not restore the lost early strategy. **The flags remain off in production.** We did not move miners, grant a hammer, or delay falls to make the experiment pass.
+
+Reproduce in tests/m05_m09_brace_approach_frontend_test.gd. Use an earned campaign profile with the specified mission unlocked. For M05 use m05 prepare, then m05 measure in a fresh process. For M09 use prepare, then measure; branch the saved profile for mid-save, then mid-read. The old mode is a baseline-only expectation. All test staging movement uses player clicks and the saved state comes through F5.

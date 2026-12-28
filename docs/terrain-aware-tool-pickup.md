@@ -1,0 +1,11 @@
+# A walk to the Tool Store takes the time of the ground, not the number of cells
+
+Before this change an automatic field order scored paths by tile count. In M03 two unequipped miners each stood six cells from the store after a natural two-layer collapse at (6,4). The first listed miner had to cross rubble. Even an explicitly selected M24 worker used the short BFS path through rubble when an equal-length dry route existed.
+
+The normal tool request and automatic choice now share the actor-aware store route. Only eligible, free workers are compared; existing visibility, course requirements, belt capacity, pause priorities and one-pickup-per-reachable-job accounting remain. Among equal travel costs the earlier roster entry still wins. The depot pickup itself is unchanged: equipment cannot appear on the worker's belt before actual arrival and collection.
+
+**M03 at 1×.** Fresh launch from an earned campaign; two physical falls and three ordinary right-click walking orders. Separate hammer and shovel orders started from the identical F5 slot. Both candidate paths were six cells; roster #1 stood at (7,4) and #2 at (4,7). After six simulation ticks F5/quit. In the baseline #1 took another 268 ticks to reach the Tool Store and had the tool at 280. Now #2 took 216 ticks to reach it and had the tool at 228. That is 52 fewer simulation ticks, ~2.17 seconds at normal presentation speed. Each run equipped one miner; the hammer braced the actual wall without clearing the existing two layers, while the separate shovel run cleared both without bracing the wall.
+
+**M24 personal order.** Selected actual worker #3 stood at (4,5), with a drill and a free belt slot. Two four-cell routes ended at the Tool Store (3,8). The earlier build crossed (4,7) rubble; the new build went via (3,6)/(3,7). Same worker, same live save, same HUD hammer button: the old contact/collection took 56/68 simulation ticks and the new contact/collection 40/52. Space paused the walk; no extra worker acquired a hammer and the independent rubble was left in place.
+
+Regression checks include two simultaneous M03 tools, cancellation of one order, unreachable work, the manual T02 pickup and F5, and unchanged opening-brace timelines on normal M05/M09. No original retail AI formula, changed walking speed, extra stock, increased mission deadline, raster or audio acceptance is claimed.

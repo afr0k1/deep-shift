@@ -64,7 +64,8 @@ func go():
 	assert(crunches==1)
 	if DisplayServer.get_name()=="headless":
 		act("power_station",Vector2i(3,7));act("energy_fence",Vector2i(4,8))
-		assert(g.sim.structures[Vector2i(4,8)].powered)
+		assert(not g.sim.structures.has(Vector2i(4,8)) and g.sim.construction_sites[Vector2i(4,8)].portable_fence)
+		assert(until(func():return g.sim.structures.get(Vector2i(4,8),{}).get("powered",false),8.))
 		if not g.sim.auto_collect:g.hud.priority_requested.emit("toggle_auto_collect")
 		var gate:=Vector2i(13,10)
 		assert(g.sim.revealed.has(gate) and g.sim.cells[gate]=="wall")

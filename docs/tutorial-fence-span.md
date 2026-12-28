@@ -1,0 +1,11 @@
+# T08: crossing the live field, not just the post
+
+The Windows [manual p.42](https://www.bestoldgames.net/download/games/lego-rock-raiders/lego-rock-raiders-win-manual.pdf#page=42) describes a fence connecting to buildings or other fences with at most one intervening square. The pinned [OpenLRR field propagation](https://github.com/trigger-segfault/OpenLRR/blob/2f6743cfabd40d43024e5d32737c9ff55a05030f/src/openlrr/game/world/ElectricFence.cpp#L460-L501) and [actor contact](https://github.com/trigger-segfault/OpenLRR/blob/2f6743cfabd40d43024e5d32737c9ff55a05030f/src/openlrr/game/world/ElectricFence.cpp#L678-L716) distinguish the middle tile from the powered terminal. Fresh T08 supports that crossing between already powered endpoints, with at least one post and clear dry ground. Roads can run underneath but are not endpoints. Does not introduce a diagonal field, new cost, victory rule, chained generator power, or retail recharge/damage claim.
+
+Native training menu, 1× input-driven run (Godot 4.8 headless), no additional materials:
+
+* A road east of the store, a generator north of it and a post south of it use the original five ore and one crystal. The middle remains open. On the approved previous version the monster crossed it and damaged the store (100→90, tick 594). Its native F5 reproduced the same behavior on this version.
+* New save at tick 540 before entry: cold Continue reconstructs one five-segment 3D link across the road. It is not a permanent flash. At tick 561 the actual actor enters the road, the source is the southern post, its contact sound is located at the actor, and the score is still zero. A second cold Continue has no leftover discharge; the monster reaches its den at tick 762, completing the lesson with no damage and no event replay.
+* Disabling the post through its building card from the same first save removes the link, leaving the generator powered. The monster reaches the store at tick 594 without contact or sound. The default on-post route, late fence placement, existing freeze/retreat behavior and contact effects remain covered.
+
+These are game ticks, simulated scene geometry and sound-event positions, not an original-game stopwatch, PCM listening session, rendered screenshot or Windows capture.

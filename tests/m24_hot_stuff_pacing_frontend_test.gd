@@ -1,6 +1,5 @@
-extends SceneTree
-const Game := preload("res://game/main.tscn")
-const Campaign := preload("res://missions/campaign.gd")
+extends "res://tests/support/screen_player.gd"
+# Fresh test requires an earned campaign.cfg in an isolated profile.
 const Save := preload("res://game/mission_save.gd")
 const Tempo := preload("res://game/pc_tempo.gd")
 const PLANT := Vector2i(3,7)
@@ -8,8 +7,9 @@ const SUPPORT := Vector2i(2,7)
 const SOURCE := Vector2i(5,7)
 const RUNOUT := Vector2i(4,7)
 const SOUTH_LAVA := [Vector2i(8,13), Vector2i(11,15)]
+const OPTIONAL_EAST := Vector2i(24,15)
 var game
-var expected_tempo := Tempo.LOOSE_WALL_ONLY
+var expected_tempo := Tempo.HOT_STUFF_HEAVY
 var old_version := 0
 var min_air := 999.0
 var burns := {}
@@ -20,19 +20,22 @@ var last_bursts := 2
 var power := []
 var stock := []
 var drills := {}
-func _initialize() -> void: call_deferred("_probe")
-func _probe() -> void:
+func go() -> void:
+	root.size=Vector2i(1280,720)
 	var args := OS.get_cmdline_user_args()
 	var south := args.has("south")
 	for v in args:
 		if v in ["27","28","29","30","31"]: old_version = int(v)
 	var support := not args.has("no-support")
-	game = Game.instantiate()
+	g = Game.instantiate()
+	game = g
 	root.add_child(game)
 	await process_frame
 	game.set_process(false)
-	game.completed = Campaign.PLAYABLE.keys()
-	game.menu.mission_selected.emit("m24")
+	assert(Campaign.entry("m24",game.completed).unlocked)
+	await launch_row(23,true)
+	game.set_process(false)
+	game._process(0.)
 	assert(game.current_id == "m24" and game.sim.work_tempo == expected_tempo and game.speed == 1.0)
 	assert(game.sim.vehicle_parking and game.sim.parked_vehicles.is_empty()
 		and game.sim.oxygen_remaining == 235.0 and game.sim.goal == 45 and game.sim.stored_crystal_goal)
@@ -73,6 +76,8 @@ func _probe() -> void:
 		var candidates := []
 		var lengths := {}
 		for p in game.sim.cells:
+			# The original north/south routes must still win without opening the optional new cap.
+			if p == OPTIONAL_EAST: continue
 			if game.sim.cells[p] not in ["crystal","ore"] or not game.sim.revealed.has(p) or game.sim.queued.has(p): continue
 			var path = game.sim._route(game.sim.base,p,true)
 			if path != null:
@@ -91,6 +96,7 @@ func _probe() -> void:
 	mark("Outcome")
 	print("M24_METRICS ",args," min_air=",min_air," BURNS ",burns," ROCKFALL ",cave_ins," POWER ",power,
 		" LAVA MONSTER ",lava_monster," BAT ",bat," DRILLS ",drills," STOCK ",stock)
+	assert(game.sim.cells[OPTIONAL_EAST] == "crystal" and not game.sim.queued.has(OPTIONAL_EAST))
 	assert(saved and game.sim.finished and not game.sim.failed and game.sim.crystals == 45 and cave_ins.size() == 2)
 	assert(game.sim.active_worker_count() == 9 and is_equal_approx(lava_monster,22.5) and is_equal_approx(bat,22.5))
 	assert(burns[SOUTH_LAVA[0]] == 6.25 and burns[SOUTH_LAVA[1]] == 12.5 and min_air > 45.0)

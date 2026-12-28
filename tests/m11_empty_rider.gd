@@ -87,10 +87,17 @@ func go():
 	g=Game.instantiate();root.add_child(g);await process_frame;g.set_process(false)
 	var args:=OS.get_cmdline_user_args()
 	if "write" in args:
-		g.completed=Campaign.PLAYABLE.keys();g._show_menu();await process_frame
+		assert(Campaign.entry("m11",g.completed).unlocked)
 		await launch_row(10);g.set_process(false)
 		if not check(g.current_id=="m11","wrong mission"):return
-		for c in [Vector2i(2,6),Vector2i(4,6),Vector2i(6,6),Vector2i(5,7),Vector2i(6,8),Vector2i(5,9),Vector2i(2,2),Vector2i(4,2),Vector2i(6,2),Vector2i(8,2)]:act("dig",c)
+		for c in [Vector2i(2,6),Vector2i(4,6),Vector2i(6,6),Vector2i(5,7),Vector2i(6,8),Vector2i(5,9)]:act("dig",c)
+		for j in 1150:
+			if g.sim.crystals==6 or g.sim.failed:break
+			g.sim.advance(.05);g._update_fog()
+		if not check(g.sim.crystals==6 and not g.sim.failed,"the first six actual receipts missing"):return
+		for c in [Vector2i(3,3),Vector2i(5,3),Vector2i(7,5),Vector2i(8,7)]:
+			if not check(g.sim.revealed.has(c),"ordinary remaining crystal unseen "+str(c)):return
+			act("dig",c)
 		for i in 1150:
 			if g.sim.crystals==10 or g.sim.failed:break
 			g.sim.advance(.05);g._update_fog()

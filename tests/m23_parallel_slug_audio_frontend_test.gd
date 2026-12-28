@@ -49,6 +49,6 @@ func go():
 				max_separation=maxf(max_separation,distance);desired_total=total
 				if samples>=10:break
 		if samples>=10:break
-	assert(samples>=10 and max_sources>=2 and g.sim.crystals>20 and g.sim.stock_slug.dens.size()==3)
+	assert(samples>=10 and max_sources>=2 and g.sim.crystals>20 and g.sim.stock_slug.dens==(Campaign.M23_FIVE_HOLES if g.sim.resource_priority.has("basics_five_holes") else Campaign.M23_LEGACY_HOLES))
 	print("M23_SLUG_AUDIO_REAL_OK stock=",g.sim.crystals," real simultaneous movement samples=",samples," max_separation=",max_separation," aggregate=",desired_total)
 	quit()

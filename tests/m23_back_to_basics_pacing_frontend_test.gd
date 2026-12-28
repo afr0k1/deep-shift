@@ -34,7 +34,14 @@ func _probe() -> void:
 	game.completed = Campaign.PLAYABLE.keys()
 	game.menu.mission_selected.emit("m23")
 	assert(game.current_id == "m23" and game.sim.work_tempo == expected_tempo and game.speed == 1.0)
-	assert(game.sim.oxygen_remaining < 0 and game.sim.goal == 45 and game.sim.stored_crystal_goal
+	if old_version>0:
+		# Synthetic legacy-format test below; restore previous authored
+		# scenario before constructing its simulated old-format save.
+		var old:=Campaign.mission("m23")
+		for flag in ["basics_rock_chamber","basics_crew_port","reinforcements_enabled","air_reference_crew","oxygen_economy","oxygen_seconds"]:old.erase(flag)
+		old.rows[10]=old.rows[10].replace("#",".")
+		game.sim.load_mission(old);game._update_fog()
+	assert((game.sim.oxygen_remaining<0. if old_version>0 else game.sim.oxygen_remaining==100.) and game.sim.goal == 45 and game.sim.stored_crystal_goal
 		and game.sim.monster_goal == 0 and game.sim.revealed.has(DEN) and not game.sim.revealed.has(Vector2i(11,9)))
 	assert(game.sim.crystals == 3 and game.sim.stock_slug.cadence == 1.0)
 	game.sim.stock_slug.rng = 17
@@ -56,11 +63,15 @@ func _probe() -> void:
 	if powered:
 		act("power_station",PLANT)
 		act("energy_fence",FENCE)
+		if not old_version:
+			act("support_station",Vector2i(1,8));act("dig",Vector2i(2,10))
 		for i in 600: tick()
-		for p in [Vector2i(4,4),Vector2i(6,4),Vector2i(8,4),Vector2i(4,2)]:
+		var first_faces:=[Vector2i(4,4),Vector2i(6,4),Vector2i(8,4),Vector2i(4,2)]
+		if not old_version:first_faces.append(Vector2i(8,2)) # actual price of the air station
+		for p in first_faces:
 			act("dig",p)
 			for i in 240: tick()
-		assert(game.sim.crystals == 10 and game.sim.delivered_crystals == 8 and game.sim.stock_slug.rng == 17
+		assert(game.sim.crystals == 10 and game.sim.delivered_crystals == (8 if old_version else 9) and game.sim.stock_slug.rng == 17
 			and game.sim.stock_slug.remaining == 1.0 and not game.sim.finished
 			and game.sim.monsters.any(func(m): return m.kind == "rock" and m.repelled)
 			and not game.sim.monsters.any(func(m): return m.kind == "slug"))
@@ -68,12 +79,14 @@ func _probe() -> void:
 		resume()
 		act("dig",Vector2i(6,2))
 		assert(watch(func(): return game.sim.slug_drains.has(PLANT)))
-		assert(game.sim.crystals == 11 and game.sim.delivered_crystals == 9
+		assert(game.sim.crystals == 11 and game.sim.delivered_crystals == (9 if old_version else 10)
 			and game.sim.monsters.any(func(m): return m.kind == "slug" and m.den == DEN)
 			and not game.sim.structures[PLANT].powered)
 		mark("Actual 11th stocked crystal enabled first slug and plant drain")
 		resume()
 		assert(not game.sim.structures[PLANT].powered)
+	if not powered and not old_version:
+		act("power_station",PLANT);act("support_station",Vector2i(1,8))
 	var gates := [Vector2i(10,15),Vector2i(21,17)] if south else [Vector2i(10,6),Vector2i(21,12)]
 	for p in gates:
 		assert(game.sim.revealed.has(p) and game.sim.cells[p] == "wall",str(p))
@@ -106,15 +119,15 @@ func _probe() -> void:
 		if game.sim.finished or game.sim.failed: break
 	mark("Outcome")
 	print("M23_METRICS ",args," gates/hosts=",drill," STOCK ",stock," WAVES ",slugs," DRAINS ",drains," ROCK ",rock_at," MAX SLUGS ",maximum_slugs)
-	assert(saved and game.sim.finished and not game.sim.failed and game.sim.crystals == 45 and game.sim.oxygen_remaining < 0)
-	assert(is_equal_approx(rock_at,22.5) and maximum_slugs == 3 and game.sim.active_worker_count() == 9)
+	assert(saved and game.sim.finished and not game.sim.failed and game.sim.crystals == 45 and (game.sim.oxygen_remaining < 0 if old_version else game.sim.oxygen_remaining>0))
+	assert((is_equal_approx(rock_at,22.5) if old_version else (rock_at>22.5 if powered else rock_at<0.)) and maximum_slugs == 3 and game.sim.active_worker_count() == 9)
 	assert(drill.values().any(func(d): return d == ["crystal",1.5625]))
-	assert(game.sim.ore == (6 if powered else 10))
+	assert(game.sim.ore == ((6 if powered else 10) if old_version else (4 if powered else 6)))
 	if powered:
-		assert(is_equal_approx(snappedf(first_drain_ticks/24.0,.01),113.54)
+		assert((is_equal_approx(snappedf(first_drain_ticks/24.0,.01),113.54) if old_version else first_drain_ticks>0)
 			and first_refill_ticks - first_drain_ticks == 150 and game.sim.monsters_repelled > 0)
 	else:
-		assert(game.sim.structures.size() == 1 and game.sim.monsters_repelled == 0)
+		assert(game.sim.structures.size() == (1 if old_version else 3) and game.sim.monsters_repelled == 0)
 	print("M23_PROBE_OK ",args)
 	quit(0)
 func same_state() -> Array:

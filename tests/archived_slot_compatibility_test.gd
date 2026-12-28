@@ -16,6 +16,11 @@ func _test():
 		var loaded := Save.read_slot(FIXTURES+name)
 		assert(not loaded.is_empty(), name)
 		assert(Save.restore(Sim.new(),loaded), name)
+		var restored:=Sim.new()
+		assert(Save.restore(restored,loaded) and restored.expedition_walls_opened()==-1,name)
+		assert(restored.expedition_areas_discovered()==(-1 if restored.fog_enabled else -2),name)
+		assert(restored.expedition_ore_delivered()==-1 and restored.expedition_buildings_completed()==-1,name)
+		assert(not restored.light_guard_available() and not restored.workers.any(func(w):return w.get("tools",[]).has("light_guard") or w.has("light_guard_spent") or w.get("tool_pending","")=="light_guard"),name)
 		total += 1
 	assert(total >= 48)
 	var bytes := FileAccess.get_file_as_bytes(FIXTURES+DELIVERY)
@@ -64,5 +69,8 @@ func _test():
 		if game.sim.delivered_crystals > start: break
 	assert(game.sim.delivered_crystals == 5)
 	assert(Save.write_slot("m05",game.sim) == OK and Save.read_slot().state.delivered_crystals == 5)
+	assert(game.sim.expedition_walls_opened()==-1 and Save.read_slot().state.expedition_history.is_empty())
+	assert(game.sim.expedition_areas_discovered()==(-1 if game.sim.fog_enabled else -2) and Save.read_slot().state.expedition_area_history.is_empty())
+	assert(game.sim.expedition_ore_delivered()==-1 and game.sim.expedition_buildings_completed()==-1 and Save.read_slot().state.expedition_economy_history.is_empty())
 	print("ARCHIVED_SLOT_COMPAT_OK: %d files loaded/restored; malformed state and damaged envelope rejected; Continue M05 delivery 4 -> 5, saved again." % total)
 	quit()

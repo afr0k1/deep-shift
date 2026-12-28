@@ -7,7 +7,7 @@ const CAMERA_SPEED_MIN := 25
 const CAMERA_SPEED_MAX := 150
 const CAVE_LIGHT_MIN := 70
 const CAVE_LIGHT_MAX := 130
-const DEFAULTS := {"quality":"medium","fullscreen":false,"vsync":true,"hud_scale":"auto","sound_volume":75,"machine_volume":100,"music_volume":75,"orbit_speed":100,"edge_pan":true,"field_hints":true,"cave_light":100}
+const DEFAULTS := {"quality":"medium","fullscreen":false,"vsync":true,"hud_scale":"auto","sound_volume":75,"machine_volume":100,"music_volume":75,"orbit_speed":100,"edge_pan":true,"field_hints":true,"cave_light":100,"classic_selection_hold":false,"context_terrain_card":false}
 const PRESETS := {
 	"low": {"msaa":Viewport.MSAA_DISABLED,"scale":0.76},
 	"medium": {"msaa":Viewport.MSAA_2X,"scale":0.94},
@@ -36,7 +36,7 @@ func set_preferences(values: Dictionary) -> void:
 	var cave_light: Variant = values.get("cave_light")
 	if cave_light is int:
 		_prefs.cave_light = clampi(cave_light,CAVE_LIGHT_MIN,CAVE_LIGHT_MAX)
-	for key in ["fullscreen","vsync","edge_pan","field_hints"]:
+	for key in ["fullscreen","vsync","edge_pan","field_hints","classic_selection_hold","context_terrain_card"]:
 		var value: Variant = values.get(key)
 		if value is bool:
 			_prefs[key] = value

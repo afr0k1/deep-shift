@@ -5,21 +5,7 @@ func setup():
 	root.size=Vector2i(1280,720)
 	g=Game.instantiate();root.add_child(g);await process_frame;g.set_process(false)
 func select_worker(i:int)->bool:
-	key(KEY_1)
-	var m:Node3D=g.world.miners[i]
-	for view in 10:
-		g.world.render(g.sim,0.)
-		var center:Vector2=g.world.cam.unproject_position(m.global_position+Vector3.UP*.38)
-		for y in range(-24,25,2):
-			for x in range(-20,21,2):
-				var at:=center+Vector2(x,y)
-				if not Rect2(Vector2(10,12),Vector2(root.size)-Vector2(20,24)).has_point(at):continue
-				g.world._pick(at)
-				if g.world._pick_miner(at,g.world._pick_distance_sq)==i:
-					input_click(at)
-					if g._selected_miner==i:return true
-		key(KEY_Q)
-	return false
+	return click_worker_pixel(i)
 func upgrade(i:int):
 	assert(select_worker(i))
 	var button:Button=g.hud._belt_action

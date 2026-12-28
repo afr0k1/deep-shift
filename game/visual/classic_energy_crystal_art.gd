@@ -88,3 +88,30 @@ static func build(radius: float, height: float, depleted: bool = false) -> Array
 		surface.index()
 		surface.commit(mesh)
 	return mesh
+
+# A tiny piece of crystal dislodged from a real seam. Unlike the loose
+# five-column resource model, this is one closed, asymmetric cut fragment.
+static func build_shard()->ArrayMesh:
+	var mesh:=ArrayMesh.new()
+	var surfaces:Array[SurfaceTool]=[]
+	for material in materials():
+		var surf:=SurfaceTool.new()
+		surf.begin(Mesh.PRIMITIVE_TRIANGLES);surf.set_material(material)
+		surfaces.append(surf)
+	const PROFILE=[Vector2(1.,.62),Vector2(.65,1.),Vector2(-.65,1.),Vector2(-1.,.62),Vector2(-1.,-.62),Vector2(-.65,-1.),Vector2(.65,-1.),Vector2(1.,-.62)]
+	var rings:Array[PackedVector3Array]=[]
+	for i in 4:
+		var ring:=PackedVector3Array()
+		var y:float=[-.48,-.30,.31,.48][i]
+		var radial:float=[.63,1.,.92,.58][i]
+		for q:Vector2 in PROFILE:
+			ring.append(Vector3(q.x*.32*radial+y*.12,y+q.x*.025,q.y*.24*radial))
+		rings.append(ring)
+	for i in 3:_band(surfaces,rings[i],rings[i+1],Vector3.ZERO,i==1,i)
+	for i in 8:
+		var j:=(i+1)%8
+		_tri(surfaces[0],rings[0][i],rings[0][j],Vector3(-.0576,-.48,0),Vector3.ZERO)
+		_tri(surfaces[3+int(i%3==0)],rings[3][i],rings[3][j],Vector3(.0576,.48,0),Vector3.ZERO)
+	for surf in surfaces:
+		surf.index();surf.commit(mesh)
+	return mesh

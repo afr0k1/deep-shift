@@ -11,7 +11,7 @@ func go():
 	root.size=Vector2i(1280,720)
 	captures=DisplayServer.get_name()!="headless" and not OS.get_cmdline_user_args().is_empty() and OS.get_cmdline_user_args()[-1].is_absolute_path()
 	g=Game.instantiate();root.add_child(g);await process_frame
-	assert(Campaign.entry("m18",g.completed).unlocked);await launch_row(17)
+	assert(Campaign.entry("m18",g.completed).unlocked);await launch_row(17,"fresh" in OS.get_cmdline_user_args())
 	assert(g.current_id=="m18" and g.world.view_mode=="top");g.set_process(false);g._process(0.)
 	assert(g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 	assert(not g.sim.structures[AIR].powered and g.sim.rubble_depth.get(GAP,0)==2 and g.sim.crystals==2)

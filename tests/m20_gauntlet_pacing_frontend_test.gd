@@ -4,6 +4,7 @@ const Game := preload("res://game/main.tscn")
 const Campaign := preload("res://missions/campaign.gd")
 const Tempo := preload("res://game/pc_tempo.gd")
 const Save := preload("res://game/mission_save.gd")
+var first_open_east := -1.0
 var monster_at := -1.0
 var rubble_at := -1.0
 var revealed_source := -1.0
@@ -33,7 +34,7 @@ func _digger(game) -> void:
 	_start(game, "m20")
 	var scout_start := Vector2i(4,14)
 	var park_digger := Vector2i(9,14)
-	var hard_ford := Vector2i(14,14)
+	var hard_ford:=Vector2i(14,13) if OS.get_cmdline_user_args().has("upper-hard") else Vector2i(14,14)
 	if not _expect(game.sim.goal == 0 and not game.sim.finished and not game.sim.recovered_hq
 			and game.sim.hq_cell == game.sim.base and not game.sim.revealed.has(game.sim.base)
 			and game.sim.workers.size() == 1 and game.sim.workers[0].vehicle == "hover_scout"
@@ -149,11 +150,22 @@ func _digger(game) -> void:
 	if not _expect(game.world.fleets[0] == continued_rig and game.world.miners[0].get_parent() == game.world,
 			"the physical rig transfers back to the world rather than being duplicated"):
 		return
+	if OS.get_cmdline_user_args().has("bank-checkpoint"):
+		game._update_fog();game._process(0.);game.hud.save_requested.emit();var arrival:=Save.read_slot()
+		assert(arrival.state.workers[0].cell==east_shore and arrival.state.workers[0].vehicle=="small_digger" and not arrival.state.recovered_hq)
+		print("M20_NATIVE_EAST_BANK_F5 HQ=",game.sim.hq_cell," t=",game.sim.elapsed_ticks," oxygen=",game.sim.oxygen_remaining);quit();return
+	if game.sim.hq_cell==Campaign.M20_SHORE_HQ:
+		for p in Campaign.M20_SHORE_FACES:
+			if not _open(game,p):return
+	if OS.get_cmdline_user_args().has("report"):
+		game._update_fog();game._process(0.)
+		assert(game.sim.revealed.has(game.sim.hq_cell) and not game.sim.recovered_hq and not game.hud._victory.visible)
+		assert(game.hud._operations.text.contains("Штаб обнаружен") and not game.hud._operations.text.contains("Разведчик у штаба"))
 	if not _win(game, "m20") or not _expect(game.sim.recovered_hq and game.sim.delivered_crystals == 0
 			and game.sim.workers[0].cell == game.sim.hq_cell and game.sim.workers[0].vehicle == "small_digger",
 			"the ferried Digger physically reaches the hidden HQ without a crystal quota"):
 		return
-	_finish(game,"digger")
+	await _finish(game,"digger")
 
 func _foot(game) -> void:
 	_start(game, "m20")
@@ -174,16 +186,20 @@ func _foot(game) -> void:
 			and game.sim.parked_vehicles.has(park_digger), "the authored dry walking detour remains independent of the Digger"):
 		return
 
-	_finish(game,"foot")
+	await _finish(game,"foot")
 
 func _finish(game, route: String) -> void:
 	assert(route != "foot" or saved_dry)
-	assert(game.sim.active_worker_count() == 2 and is_equal_approx(monster_at,20.0))
+	assert(game.sim.active_worker_count() == 2)
+	if game.sim.resource_priority.has("gauntlet_east_contact"):
+		assert(first_open_east>=0. and monster_at>=first_open_east and absf(monster_at-maxf(first_open_east,20.))<.10,str([monster_at,first_open_east]))
+	else:assert(is_equal_approx(monster_at,20.0))
 	assert(absf(rubble_at - revealed_source - 5.56) < .07 and minimum_air > 28.0)
 	assert(paces[Vector2i(7,14)][2] == (1.5625 if old_version > 0 else 8.0))
 	if route == "digger":
-		assert(paces[Vector2i(14,14)] == ["hard_rock","small_digger",1.125])
+		assert(paces[Vector2i(14,13) if OS.get_cmdline_user_args().has("upper-hard") else Vector2i(14,14)] == ["hard_rock","small_digger",1.125])
 		assert(paces[Vector2i(21,14)] == ["wall","small_digger",0.75])
+	if OS.get_cmdline_user_args().has("report") or OS.get_cmdline_user_args().has("report-before"):await preload("res://tests/support/expedition_story_checks.gd").show(self,game,route)
 	print("M20_GAUNTLET_PACING_OK ",route," prior_schema=",old_version," finish_1x=",t(game),
 		" air=",minimum_air," monster_1x=",monster_at," collapse_1x=",rubble_at," source_reveal_1x=",revealed_source," drills=",paces)
 	quit(0)
@@ -224,6 +240,14 @@ func _start(game,id: String) -> void:
 	game.menu.mission_selected.emit(id)
 	assert(game.current_id == id and game.sim.work_tempo == expected_tempo and game.speed == 1.0 and game.sim.oxygen_remaining == 105.0)
 	if old_version > 0:
+		# These deliberately downgraded schema samples start from the historical authored timer.
+		var rules:=Campaign.mission("m20");rules.erase("gauntlet_east_contact")
+		rules.erase("gauntlet_foot_contact")
+		rules.hq_cell=Vector2i(26,14)
+		rules.rows[14]="S...W..#......H......#.~~.B.S"
+		rules.rows[15]="S......S......S......S.~~...S"
+		rules.rows[16]="S..SSS.S......S......S.~~...S"
+		game.sim.load_mission(rules)
 		expected_tempo = Tempo.LEGACY
 		game.sim.work_tempo = expected_tempo
 	else:
@@ -254,6 +278,7 @@ func _ticks(game,count: int) -> void:
 	for i in count:
 		game.sim.advance(.05)
 		minimum_air = minf(minimum_air,game.sim.oxygen_remaining)
+		if first_open_east<0. and game.sim.resource_priority.get("gauntlet_east_contact",false):first_open_east=t(game)
 		if monster_at < 0.0 and game.sim.monsters.any(func(m): return m.kind == "rock" and m.state == "roaming"): monster_at = t(game)
 		if revealed_source < 0.0 and game.sim.revealed.has(Vector2i(14,13)): revealed_source = t(game)
 		if rubble_at < 0.0 and game.sim.rubble_depth.get(Vector2i(13,14),0) > 0: rubble_at = t(game)

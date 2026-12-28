@@ -87,7 +87,7 @@ func _test() -> void:
 	assert(_wait(func(): return game.sim.finished))
 	game._process(0.0)
 	assert(game.sim.delivered_crystals == 1 and game.hud._victory.visible and game.completed.is_empty())
-	assert(not FileAccess.file_exists(game.SAVE_PATH) and Save.read_slot() == primary and Save.read_checkpoint("t07") == primary)
+	assert(game.completed_practices==[Campaign.CRUSHER_PRACTICE_ID] and preload("res://game/campaign_slots.gd").profile(1).practices==[Campaign.CRUSHER_PRACTICE_ID] and Save.read_slot() == primary and Save.read_checkpoint("t07") == primary)
 	game.hud.menu_requested.emit()
 	_show_practice("Сначала")
 	assert(game.sim.crystals == 6 and not game.sim.finished and game.sim.cells[DrillFace] == "hard_rock")

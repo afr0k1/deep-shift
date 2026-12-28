@@ -31,6 +31,7 @@ func _probe() -> void:
 	if old_version > 0:
 		expected_tempo = Tempo.LEGACY
 		game.sim.work_tempo = expected_tempo
+		game.sim.resource_priority.erase("field_fence_kit")
 		game.sim.set_classic_rock_meal(false)
 		game.sim.set_rock_wall_emergence("")
 		game.sim.set_classic_road_stamp(false)
@@ -61,6 +62,9 @@ func _probe() -> void:
 		print("SAFE_DEFENSE_WINDOW t=",t()," remaining=",ore_crystal_supply())
 	for p in [Vector2i(4,8),Vector2i(4,7),Vector2i(4,6)]: act("road",p)
 	act("energy_fence",Vector2i(4,5))
+	if old_version==0:
+		assert(not game.sim.structures.has(Vector2i(4,5)) and game.sim.construction_sites[Vector2i(4,5)].portable_fence)
+		assert(watch(func():return game.sim.structures.get(Vector2i(4,5),{}).get("powered",false)))
 	assert(game.sim.structures[Vector2i(4,5)].powered)
 	game.hud.priority_requested.emit("toggle_auto_collect")
 	if not south:
@@ -78,6 +82,9 @@ func _probe() -> void:
 		mark("Opened actual gallery gate "+str(p))
 	assert(game.sim.cells[Vector2i(11,6) if south else Vector2i(11,14)] == "wall")
 	game.hud.priority_requested.emit("prioritize_haul")
+	# On the new southern itinerary two real couriers sometimes unload on the same tick.
+	# Stop at 48 on this route and preserve the original 49 checkpoint on every other branch.
+	var last_save:=48 if south and old_version==0 else 49
 	var saved := false
 	for wave in 70:
 		var choices := []
@@ -93,17 +100,19 @@ func _probe() -> void:
 		for n in 110:
 			if game.sim.finished or game.sim.failed: break
 			tick()
-			if not saved and game.sim.crystals == 49:
+			if not saved and game.sim.crystals == last_save:
 				game._process(0.0)
 				assert(not game.sim.finished and not game.hud._victory.visible and not game.completed.has("m25"))
 				resume()
-				assert(game.sim.crystals == 49 and not game.sim.finished and not game.hud._victory.visible)
+				assert(game.sim.crystals == last_save and not game.sim.finished and not game.hud._victory.visible)
 				saved = true
 		if game.sim.finished or game.sim.failed: break
 	game._process(0.0)
 	mark("Outcome")
 	print("M25_METRICS ",args," initial=",total," remaining_total=",ore_crystal_supply()," ROCK ",rock_at," RAIDS ",raids,
 		" FENCE ",fence_hits," DRILL ",gates_drilled," STOCK ",stock)
+	if last_save==48:
+		assert(stock[-2][1]==48 and stock[-1][1]==50 and stock[-1][2]-stock[-2][2]==2)
 	assert(saved and game.sim.finished and not game.sim.failed and game.sim.crystals == 50 and game.sim.active_worker_count() == crew)
 	assert(game.hud._victory.visible and game.hud._result.text == "На складе 50 кристаллов." and game.completed.has("m25"))
 	assert(is_equal_approx(rock_at,30.0) and fence_hits > 0)
@@ -157,7 +166,8 @@ func act(mode: String,p: Vector2i) -> void:
 	game.world.tile_pressed.emit(p)
 func tick() -> void:
 	var previous := ore_crystal_supply()
-	game.sim.advance(.05)
+	# Inspect every individual tick across the victory boundary: a .05 s sample may cover two separate deliveries.
+	game.sim.advance(1./30. if game.sim.crystals>=47 else .05)
 	game._update_fog()
 	if rock_at < 0.0 and game.sim.monsters.any(func(m): return m.kind == "rock" and m.state == "roaming"): rock_at = t()
 	var after := ore_crystal_supply()

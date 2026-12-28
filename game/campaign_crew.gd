@@ -134,17 +134,22 @@ func taught_belt(index:int,level:int)->bool:
 	if owner!="":return false
 	owner=Crypto.new().generate_random_bytes(16).hex_encode();return true
 
-func dispatch(index:int,w:Dictionary)->String:
-	if mission=="" or assigned.has(index):return ""
+func next_available(with_belt:bool)->String:
+	if mission=="":return ""
 	var best:="";var high:=0
 	var used:=assigned.values()
 	for id in roster:
 		if id in used:continue
 		var mask:int=roster[id];var score:=0
 		for i in ROLES.size():score+=(mask>>i)&1
-		if w.has("belt_level"):score+=belt_level(mask)
+		if with_belt:score+=belt_level(mask)
 		if score>high or (score>0 and score==high and (best=="" or id<best)):
 			best=id;high=score
+	return best
+
+func dispatch(index:int,w:Dictionary)->String:
+	if assigned.has(index):return ""
+	var best:=next_available(w.has("belt_level"))
 	if best=="":return ""
 	assigned[index]=best
 	for i in ROLES.size():
@@ -152,12 +157,12 @@ func dispatch(index:int,w:Dictionary)->String:
 	if w.has("belt_level"):w.belt_level=maxi(int(w.belt_level),belt_level(roster[best]))
 	return best
 
-func specialties(id:String) -> String:
+func specialties(id:String,with_belt:=true) -> String:
 	var titles:=PackedStringArray()
 	for i in ROLES.size():
 		if int(roster.get(id,0))&(1<<i):titles.append(LABELS[i])
 	var belt:=belt_level(int(roster.get(id,0)))
-	if belt>0:titles.append("пояс %d/5"%(2+belt))
+	if with_belt and belt>0:titles.append("пояс %d/5"%(2+belt))
 	return ", ".join(titles)
 
 func evacuation(index:int,deliberate:bool)->bool:

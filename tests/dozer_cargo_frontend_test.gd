@@ -133,6 +133,9 @@ func _test() -> void:
 	# With no paid cargo bins, even a marked real pile must not assign the
 	# loader. Other workers are free to collect it, so do not mark it yet.
 	assert(not game.sim.dozer_has_cargo_kit(game.sim.workers[index]))
+	if "field-bare" in OS.get_cmdline_user_args():
+		game.hud.save_requested.emit();assert(Save.read_slot().state.workers[index].vehicle=="loader_dozer")
+		print("DOZER_FIELD_BARE_READY real two-receipt pile; unmodified loader");quit();return
 	game.world.vehicle_pressed.emit(index);game._process(0.0)
 	budget=game.sim.ore
 	game.hud._vehicle_action.pressed.emit()
@@ -150,6 +153,9 @@ func _test() -> void:
 	assert(slot.version==Save.LAVA_MEAL_VERSION and slot.state.workers[index].state=="upgrading_vehicle" and not slot.state.workers[index].get("vehicle_upgraded",false))
 	game.hud.menu_requested.emit();game.menu.continue_requested.emit()
 	_tick(game,200);assert(game.sim.dozer_has_cargo_kit(game.sim.workers[index]))
+	if "field-equipped" in OS.get_cmdline_user_args():
+		game.hud.save_requested.emit();assert(Save.read_slot().state.workers[index].vehicle_upgraded and not game.sim.auto_collect)
+		print("DOZER_FIELD_EQUIPPED_READY real 5 ore paid, workshop finished, two receipts in gallery");quit();return
 	_move(game,index,Vector2i(11,5))
 	# Keep other miners occupied with legal group movement while the loader
 	# is already at the cargo. A normal priority click reserves actual units.
@@ -168,7 +174,8 @@ func _test() -> void:
 	assert(model.get_node("DozerCargoKit/DozerFreight0").visible and model.get_node("DozerCargoKit/DozerFreight1").visible)
 	assert("2/2" in game.hud._scout_status.text)
 	assert(model.get_node("DozerEngineKit").visible and model.find_child("DozerScanner",true,false).visible)
-	assert(not game.sim.can_return_vehicle(index))
+	# The new paid field-recall option is independent from dismount and automatic delivery.
+	assert(game.sim.can_return_vehicle(index)==game.sim.resource_priority.get("dozer_cargo_recall",false))
 	game.sim.request_dismount(index);assert(game.sim.workers[index].vehicle=="loader_dozer")
 	game.hud.save_requested.emit();slot=Save.read_slot()
 	assert(slot.state.workers[index].cargo_units==["crystal","crystal"])

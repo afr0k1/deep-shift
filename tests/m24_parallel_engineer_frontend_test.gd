@@ -13,7 +13,9 @@ func go():
  await setup()
  var args:=OS.get_cmdline_user_args()
  if "write" in args:
-  for i in range(1,24):g.completed.append("m%02d"%i)
+  if "earned" in args:assert(Campaign.entry("m24",g.completed).unlocked)
+  else:
+   for i in range(1,24):g.completed.append("m%02d"%i)
   g._show_menu();await process_frame;await launch_row(23);g.set_process(false);g._process(0.)
   act("power_station",PLANT)
   for n in g.sim.workers.size():

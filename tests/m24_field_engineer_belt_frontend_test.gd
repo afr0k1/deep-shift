@@ -35,9 +35,11 @@ func go():
 	await setup()
 	var args:=OS.get_cmdline_user_args()
 	if "write" in args:
-		for i in range(1,24):g.completed.append("m%02d"%i)
+		if "earned" in args:assert(Campaign.entry("m24",g.completed).unlocked)
+		else:
+			for i in range(1,24):g.completed.append("m%02d"%i)
 		g._show_menu();await process_frame
-		await launch_row(23);g.set_process(false);g._process(0.)
+		await launch_row(23,"earned" in args);g.set_process(false);g._process(0.)
 		assert(g.current_id=="m24" and g.sim.workers.all(func(w):return w.belt_level==0 and w.tools==["drill"]))
 		act("power_station",PLANT);act("support_station",SUPPORT);act("upgrade",SUPPORT)
 		for tile in [Vector2i(1,8),Vector2i(1,7)]:act("road",tile)
@@ -60,6 +62,10 @@ func go():
 		clock_until("actual engineer course",func():return g.sim.workers.any(func(w):return w.get("engineer",false)),40.)
 		var ix:int=g.sim.workers.find_custom(func(w):return w.get("engineer",false))
 		assert(ix>=0)
+		if "course-save" in args:
+			key(KEY_F5);assert(Save.read_slot().state.workers[ix].engineer)
+			print("M24_SINGLE_ENGINEER_AT_WORKSHOP stock=",g.sim.ore,"/",g.sim.crystals," workers=",g.sim.workers.map(func(w):return [w.cell,w.state])," structures=",g.sim.structures.keys()," piles=",g.sim.piles)
+			quit();return
 		# The engineer is inside the workshop's opaque hull. Use the
 		# real inspection's existing occupant action rather than a synthetic selection.
 		await inspect_cell(WORKSHOP)

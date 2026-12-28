@@ -1,7 +1,9 @@
 extends RefCounted
 
 const DATA := {
+	"field_building_return": true,
 	"strict_tools": true, "auto_field_tools": true, "field_belt": true,
+	"oxygen_economy": true, "reinforcements_enabled": true, "air_reference_crew": 3,
 	"defense_alert_enabled": true, "field_alarm_only": true,
 	"objective": "Накопите на складе 25 кристаллов. Следите за воздухом, обвалом и ледяным монстром.",
 	"goal": 25, "stored_crystal_goal": true, "collect_piles": true, "classic_ice_drop": true, "classic_ice_meal": true, "oxygen_seconds": 140.0, "fog": true,

@@ -20,6 +20,7 @@ func _initialize() -> void:
 	sim.action_at(pile,"collect")
 	sim.advance(20.0)
 	assert(sim.refinery_auto_info(refinery).input == 4 and sim.studs == 0 and sim.ore == 10)
+	assert(sim.expedition_ore_delivered()==0 and sim.expedition_buildings_completed()==3)
 	var file := "user://refinery_auto_test.rrs"
 	assert(Save.write_slot("m-auto",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
 	sim.piles[pile] = {"ore":1,"crystal":0}
@@ -32,6 +33,7 @@ func _initialize() -> void:
 	sim.structures[refinery].powered = false
 	sim.advance(6.0)
 	assert(sim.ore == 11 and sim.refinery_auto_info(refinery).input == 4 and sim.studs == 0)
+	assert(sim.expedition_ore_delivered()==1)
 	sim.structures[refinery].powered = true
 	sim.piles[pile] = {"ore":1,"crystal":0}
 	sim.action_at(pile,"collect")
@@ -43,6 +45,7 @@ func _initialize() -> void:
 	assert(Save.write_slot("m-auto",sim,file) == OK and Save.restore(sim,Save.read_slot(file)))
 	sim.advance(8.0)
 	assert(sim.refinery_auto_info(refinery).input == 0 and sim.studs == 1 and sim.ore == 11)
+	assert(sim.expedition_ore_delivered()==1)
 	sim.advance(12.0)
 	assert(sim.studs == 1 and sim.ore == 11)
 	sim.load_mission({"rows":["B.....","W....."],"goal":99,"collect_piles":true,
@@ -51,6 +54,7 @@ func _initialize() -> void:
 	assert(sim.toggle_refinery_auto(Vector2i(1,0)))
 	sim.advance(12.0)
 	assert(sim.ore == 2 and sim.crystals == 1 and sim.studs == 0 and sim.refinery_auto_info(Vector2i(1,0)).input == 0)
+	assert(sim.expedition_ore_delivered()==2 and sim.expedition_buildings_completed()==0)
 	Save.delete_slot(file)
 	print("PASS: physical automatic refinery, fourth/fifth units, reserved capacity, outage depot fallback and saved buffer/casting")
 	quit()
