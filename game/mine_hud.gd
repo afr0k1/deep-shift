@@ -234,6 +234,7 @@ var _spanner_available := false
 var _defense_active := false
 var _steering: Control
 var _home_cycle_button: Button
+const TouchHelp=preload("res://game/touch_help.gd")
 var _touch_keys: Dictionary = {}
 var _touch_last_mode: String=""
 var _touch_last_follow:=false
@@ -629,7 +630,8 @@ func _ready() -> void:
 				popup.add_item("К базе / знакомым объектам",0)
 				popup.add_item("Следующий шахтёр",1)
 				popup.add_item("Обзор всей открытой зоны",2)
-				popup.id_pressed.connect(func(id:int):view_requested.emit(["home_cycle","touch_next_worker","touch_frame"][id]))
+				popup.add_item("Жесты и управление",3)
+				popup.id_pressed.connect(func(id:int):view_requested.emit(["home_cycle","touch_next_worker","touch_frame","touch_help"][id]))
 				popup.add_theme_font_size_override("font_size",17)
 				popup.add_theme_constant_override("v_separation",12)
 				popup.visibility_changed.connect(func():
@@ -1090,7 +1092,12 @@ func _ready() -> void:
 	_layout()
 
 
+var _last_touch_objective:=""
 func set_live_objective(text_: String) -> void:
+	if not _touch_keys.is_empty():
+		if text_==_last_touch_objective:return
+		_last_touch_objective=text_
+		text_=TouchHelp.present(text_)
 	if is_instance_valid(_objective) and _objective.text != text_:
 		_objective.text = text_
 		_objective.tooltip_text = text_
@@ -1114,6 +1121,7 @@ func configure(title: String, objective: String, field_intro: String = "", field
 	field_objective = objective
 	_recovery_name = recovery_name
 	_last_status_value = ""
+	_last_touch_objective=""
 	set_structure_integrity(-1)
 	set_structure_power_inspection(false, false, false)
 	set_dock_orientation_inspection(false, "")
@@ -1153,8 +1161,8 @@ func configure(title: String, objective: String, field_intro: String = "", field
 	_mission_objective = objective
 	if is_node_ready():
 		_title.text = title.to_upper()
-		_objective.text = objective
-		_objective.tooltip_text = objective
+		_objective.text = TouchHelp.present(objective)
+		_objective.tooltip_text = _objective.text
 		_objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_field_goal_available(false)
 		_status.text = ""
@@ -1626,7 +1634,7 @@ func _refresh_miner() -> void:
 	if _group_food_active():
 		_miner_dock.visible=not _victory.visible
 		_miner_label.text="Выбрано: %d"%_group_food_total
-		_miner_label.tooltip_text="Выбрана группа пеших шахтёров. ПКМ по разведанному полу — идти вместе."
+		_miner_label.tooltip_text=TouchHelp.present("Выбрана группа пеших шахтёров. ПКМ по разведанному полу — идти вместе.")
 		_place(_miner_label,12,6,212,19)
 		_miner_shield_label.hide();_miner_shield_bar.hide()
 		for entry in _miner_buttons.values():entry[0].hide()
@@ -2277,6 +2285,11 @@ func _refresh_inspection() -> void:
 	_site_material_label.visible=not _site_materials.is_empty()
 	_site_material_label.text=_site_materials
 	_site_cancel.visible=_site_material_label.visible
+	if not _touch_keys.is_empty():
+		for label in [_scout_status,_carrier_label,_stationary_mining_label,_rapid_label]:
+			label.text=TouchHelp.present(label.text)
+			label.tooltip_text=TouchHelp.present(label.tooltip_text)
+		_rapid_mode_button.tooltip_text=TouchHelp.present(_rapid_mode_button.tooltip_text)
 	_layout_inspection()
 	var current_group:=Rect2(_miner_dock.position,_miner_dock.size) if _group_food_drawn and _miner_dock.visible else Rect2()
 	if inspection_was_visible != _inspection.visible or previous_inspection != Rect2(_inspection.position, _inspection.size) or previous_group!=current_group:
@@ -3393,10 +3406,11 @@ func render(sim) -> void:
 	var status_message := str(sim.message) if not str(sim.message).is_empty() else "Командный терминал готов."
 	var is_field_intro := not _field_intro.is_empty() and status_message == _field_briefing
 	var display_status := _field_intro if is_field_intro else status_message
+	if not _touch_keys.is_empty():display_status=_status.text if _last_status_value==status_message else TouchHelp.present(display_status)
 	if _status.text != display_status or _last_status_value != status_message:
 		_status.text = display_status
 		_last_status_value = status_message
-		_status.tooltip_text = _wrap_status_tooltip(status_message)
+		_status.tooltip_text = _wrap_status_tooltip(TouchHelp.present(status_message) if not _touch_keys.is_empty() else status_message)
 	var ended: bool = sim.finished or failed
 	_victory.visible = ended and not _win_report_deferred and not is_instance_valid(_homecoming)
 	if ended:set_terrain_card({})

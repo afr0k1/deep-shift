@@ -747,6 +747,7 @@ func _notification(what: int) -> void:
 			if pause_menu.confirming_restart:pause_menu._restart_prompt(false)
 			else:_close_pause_menu()
 		elif hud.touch_camera_menu_open():hud._touch_camera_menu.get_popup().hide()
+		elif menu.visible and menu._page!="home":menu._back_from_page()
 		elif world.visible:
 			var back:=InputEventKey.new()
 			back.keycode=KEY_ESCAPE
@@ -762,6 +763,7 @@ func _notification(what: int) -> void:
 		_update_speed_label()
 		_sync_mine_ambience()
 
+const TouchHelp=preload("res://game/touch_help.gd")
 const TouchSafeArea=preload("res://game/touch_safe_area.gd")
 var _touch_safe_rect:=Rect2()
 var _touch_safe_canvas:=Rect2()
@@ -1144,7 +1146,7 @@ func _open_field_brief()->void:
 	var campaign_goal:bool=current_id.begins_with("m") and Campaign.PLAYABLE.has(current_id)
 	var candidate:=_reinforcement_forecast() if campaign_goal else ""
 	if not candidate.is_empty():brief=candidate+"\n\n"+brief
-	pause_menu.show_brief(brief,hud.field_objective if campaign_goal else "",_brief_progress() if campaign_goal else "")
+	pause_menu.show_brief(TouchHelp.present(brief),hud.field_objective if campaign_goal else "",_brief_progress() if campaign_goal else "")
 
 func _brief_progress()->String:
 	var lines:=PackedStringArray()
@@ -1554,6 +1556,10 @@ func _view_action(action: String) -> void:
 			_reset_home_cycle()
 			world.set_view_mode("top")
 			world._frame_board(sim)
+		elif action == "touch_help":
+			_open_pause_menu()
+			pause_menu.show_brief(TouchHelp.full())
+			pause_menu._title.text="ЖЕСТЫ И УПРАВЛЕНИЕ"
 		elif action == "touch_name":
 			_open_worker_name()
 		elif action == "touch_pause":

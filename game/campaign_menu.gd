@@ -9,6 +9,7 @@ signal profile_retry_requested
 signal campaign_slot_requested(slot: int)
 var _profile_retry:Button
 
+const TouchHelp=preload("res://game/touch_help.gd")
 const WHITE := Color("#fff1d2")
 const DIM := Color("#c1b19b")
 const GOLD := Color("#f0ad48")
@@ -272,7 +273,7 @@ func _screen(page: String) -> void:
 	_clear(_content)
 	_label(_content, "DS-01   /   ПОДЗЕМНЫЕ ЭКСПЕДИЦИИ", Rect2(52, 26, 520, 32), 15, GOLD)
 	if page != "home":
-		_button(_content, "Назад   ·   Esc", Rect2(841, 22, 185, 42), _back_from_page)
+		_button(_content, ("Назад" if TouchHelp.enabled() else "Назад   ·   Esc"), Rect2(841, 22, 185, 42), _back_from_page)
 
 func _back_from_page() -> void:
 	if _showing_result:
@@ -387,7 +388,7 @@ func _home() -> void:
 	start.disabled = _campaign_profile_blocked
 	_button(_content, "Кампания", Rect2(56, 432, 410, 46), _list.bind("mission")).disabled = _campaign_profile_blocked
 	_button(_content, "Обучение", Rect2(56, 487, 410, 46), _list.bind("training")).disabled = _campaign_profile_blocked
-	_button(_content, "Справочник", Rect2(56, 542, 198, 46), _guide)
+	_button(_content, ("Жесты и справка" if TouchHelp.enabled() else "Справочник"), Rect2(56, 542, 198, 46), _guide)
 	_button(_content, "Графика и звук", Rect2(268, 542, 198, 46), func(): settings_requested.emit())
 	_button(_content, "Выйти из игры", Rect2(56, 597, 410, 42), func(): quit_requested.emit())
 	if _campaign_profile_blocked:
@@ -596,8 +597,8 @@ func _detail(m: Dictionary, index: int) -> void:
 		briefing = "Стройте по очереди: энергопуть, электростанцию и жизнеобеспечение. Шахтёры доставят материалы. Питание появится после постройки. Запаса хватит на всю цепочку."
 	elif m.id == "t07":
 		briefing = "Запитайте телеплощадку и закажите Granite Grinder (8). В южном штреке можно сравнить ручной бур и учебный Small Digger."
-	var goal_label := _label(panel, str(m.objective), Rect2(24, 120, 405, 100), 19, WHITE)
-	_brief_body = _label(panel, briefing, Rect2(24, 220, 405, 100), 15 if has_practice else 17, DIM)
+	var goal_label := _label(panel, TouchHelp.present(str(m.objective)), Rect2(24, 120, 405, 100), 19, WHITE)
+	_brief_body = _label(panel, TouchHelp.present(briefing), Rect2(24, 220, 405, 100), 15 if has_practice else 17, DIM)
 	if m.id == "t02":
 		_practice_row(panel, BELT_PRACTICE_ID, "Практика: пояс инструментов", "Продолжить практику", "Заново", _belt_practice_resume, 331)
 	elif m.id == "t03":
@@ -731,13 +732,14 @@ func _set_brief_page(i:int) -> void:
 
 func _guide() -> void:
 	_screen("guide")
-	_label(_content, "Справочник", Rect2(52, 82, 610, 72), 49, WHITE)
+	_label(_content, ("Жесты и управление" if TouchHelp.enabled() else "Справочник"), Rect2(52, 82, 610, 72), 49, WHITE)
 	var lines := [
 		["01   /   Бурение", "Выбери «Бурение» и щёлкни по стене. Повторный щелчок отменит задачу. Экипаж сам дойдёт до места работы."],
 		["02   /   Снабжение", "Следи за доставкой кристаллов на базу. Руда нужна для дорог и построек. Проверяй стоимость перед строительством."],
 		["03   /   Техника", "Построй электростанцию и подключи телепорт к сети. Выбери «Техника» и нажми на работающий телепорт."],
 		["04   /   Камера и отряд", "Колесо меняет масштаб. Зажатое колесо перемещает карту. Начни рамку ЛКМ на пустом месте и дай группе приказ ПКМ."]
 	]
+	if TouchHelp.enabled():lines=TouchHelp.QUICK
 	for i in lines.size():
 		var y := 174 + i * 112
 		_label(_content, lines[i][0], Rect2(55, y, 580, 30), 19, AMBER)

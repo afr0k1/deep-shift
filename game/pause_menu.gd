@@ -92,6 +92,7 @@ func _ready() -> void:
 	list.move_child(_brief_text,_resume.get_index())
 	_brief_text.hide()
 	if OS.has_feature("android") or "--touch-test" in OS.get_cmdline_user_args():
+		_brief_button.text="Инструктаж"
 		_touch_brief_nav=HBoxContainer.new()
 		_touch_brief_nav.alignment=BoxContainer.ALIGNMENT_CENTER
 		list.add_child(_touch_brief_nav)
@@ -171,7 +172,7 @@ func show_brief(text:String,goal:String="",progress:String="")->void:
 	_brief_text.show()
 	if is_instance_valid(_touch_brief_nav):_touch_brief_nav.show()
 	_brief_text.scroll_to_line(0)
-	_resume.text="Вернуться в шахту  ·  Esc"
+	_resume.text="Вернуться в шахту" if is_instance_valid(_touch_brief_nav) else "Вернуться в шахту  ·  Esc"
 	_resume.show()
 	_status.hide()
 	_resume.grab_focus()

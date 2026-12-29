@@ -7153,7 +7153,7 @@ func _touch_event(event: InputEvent) -> void:
 			_rebase_touch_pair()
 			return
 		if not _touch_points.has(event.index):return
-		if event.canceled or (_touch_multiple and _touch_pointer_blocked(point)):_touch_rejected=true
+		if event.canceled or _touch_pointer_blocked(point):_touch_rejected=true
 		else:_flush_touch_pair(_touch_pair_generation)
 		_touch_points.erase(event.index)
 		_rebase_touch_pair()
@@ -7173,13 +7173,19 @@ func _touch_event(event: InputEvent) -> void:
 		var point: Vector2 = event.position
 		_touch_points[event.index] = point
 		if _touch_rejected:return
+		# Crossing a UI/safe-area boundary cancels the entire world contact,
+		# including a single-finger pan or selection rectangle. Returning to
+		# the field cannot revive the gesture until every finger lifts.
+		if _touch_pointer_blocked(point):
+			_touch_rejected=true
+			if touch_mode=="group":
+				_cancel_crew_drag()
+				touch_mode="tap"
+			return
 		if _touch_points.size() == 2:
 			# Godot can emit one drag per finger for the same physical move.
 			# Coalesce them before measuring the pair so translating both
 			# fingers never introduces a transient false twist/pinch.
-			if _touch_pointer_blocked(point):
-				_touch_rejected=true
-				return
 			if not _touch_pair_pending:
 				_touch_pair_pending=true
 				_flush_touch_pair.call_deferred(_touch_pair_generation)
