@@ -180,10 +180,16 @@ func _campaign_slots() -> void:
 				child.grab_focus()
 				break
 
+var _touch_safe_rect:=Rect2()
+func set_touch_safe_rect(safe:Rect2)->void:
+	_touch_safe_rect=safe
+	_fit()
+
 func _fit() -> void:
-	var ratio := minf(_surface.size.x / SIZE.x, _surface.size.y / SIZE.y)
+	var safe:=_touch_safe_rect if _touch_safe_rect.has_area() else Rect2(Vector2.ZERO,_surface.size)
+	var ratio := minf(safe.size.x / SIZE.x, safe.size.y / SIZE.y)
 	_stage.scale = Vector2.ONE * ratio
-	_stage.position = (_surface.size - SIZE * ratio) / 2
+	_stage.position = safe.position+(safe.size - SIZE * ratio) / 2
 	_surface.queue_redraw()
 
 func show_campaign(missions: Array, completed: Array, checkpoints: Array = [], report_page: String = "", opened:Array=[], best:Dictionary={}, last_results:Dictionary={}, earned_practices:Array=[], focus_lesson:String="") -> void:

@@ -234,6 +234,12 @@ var _spanner_available := false
 var _defense_active := false
 var _steering: Control
 var _home_cycle_button: Button
+var _touch_keys: Dictionary = {}
+var _touch_last_mode: String=""
+var _touch_last_follow:=false
+var _touch_last_group:=false
+var _touch_group: Button
+var _touch_camera_menu: MenuButton
 var _crew_vitals_button: Button
 var _priority: Panel
 var _resource_controls: Control
@@ -612,11 +618,37 @@ func _ready() -> void:
 	_steering.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_steering)
 	_steering.draw.connect(_draw_steering)
-	for spec in [["▲","pan_up",Vector2(43,7),"Сдвиг вверх"],["▼","pan_down",Vector2(43,73),"Сдвиг вниз"],["◀","pan_left",Vector2(10,40),"Сдвиг влево"],["▶","pan_right",Vector2(76,40),"Сдвиг вправо"],["+","zoom_in",Vector2(112,25),"Приблизить"],["−","zoom_out",Vector2(112,56),"Отдалить"]]:
-		var id: String = spec[1]
-		var key := _button(_steering, spec[0], func(): view_requested.emit(id))
-		key.tooltip_text = spec[3]
-		_place(key, spec[2].x, spec[2].y, 28, 27)
+	if OS.has_feature("android") or "--touch-test" in OS.get_cmdline_user_args():
+		for spec in [["Идти","touch_move",Vector2(0,0)],["Взять","touch_pickup",Vector2(66,0)],["Убрать","touch_rubble",Vector2(132,0)],["Помощь","touch_assist",Vector2(0,47)],["Пауза","touch_pause",Vector2(66,47)],["Цель","touch_goal",Vector2(132,47)],["↶","touch_rotate_l",Vector2(0,94)],["Камера","touch_camera",Vector2(66,94)],["↷","touch_rotate_r",Vector2(132,94)]]:
+			var action: String=spec[1]
+			var key:Button
+			if action=="touch_camera":
+				_touch_camera_menu=MenuButton.new()
+				key=_button(_steering,spec[0],func():pass,false,_touch_camera_menu)
+				var popup:=_touch_camera_menu.get_popup()
+				popup.add_item("К базе / знакомым объектам",0)
+				popup.add_item("Следующий шахтёр",1)
+				popup.add_item("Обзор всей открытой зоны",2)
+				popup.id_pressed.connect(func(id:int):view_requested.emit(["home_cycle","touch_next_worker","touch_frame"][id]))
+				popup.add_theme_font_size_override("font_size",17)
+				popup.add_theme_constant_override("v_separation",12)
+				popup.visibility_changed.connect(func():
+					if popup.visible:_clamp_touch_popup.call_deferred())
+			else:key=_button(_steering,spec[0],func():view_requested.emit(action))
+			key.focus_mode=Control.FOCUS_NONE
+			key.toggle_mode=action in ["touch_move","touch_pickup","touch_rubble","touch_assist"]
+			key.add_theme_font_size_override("font_size",14)
+			_place(key,spec[2].x,spec[2].y,64,45)
+			_touch_keys[action]=key
+			if action in ["touch_move","touch_pickup","touch_rubble","touch_assist","touch_rotate_l","touch_rotate_r"]:
+				key.button_down.connect(func():view_requested.emit("touch_hold_"+action.trim_prefix("touch_")))
+				key.button_up.connect(func():view_requested.emit("touch_release_"+action.trim_prefix("touch_")))
+	else:
+		for spec in [["▲","pan_up",Vector2(43,7),"Сдвиг вверх"],["▼","pan_down",Vector2(43,73),"Сдвиг вниз"],["◀","pan_left",Vector2(10,40),"Сдвиг влево"],["▶","pan_right",Vector2(76,40),"Сдвиг вправо"],["+","zoom_in",Vector2(112,25),"Приблизить"],["−","zoom_out",Vector2(112,56),"Отдалить"]]:
+			var id: String = spec[1]
+			var key := _button(_steering, spec[0], func(): view_requested.emit(id))
+			key.tooltip_text = spec[3]
+			_place(key, spec[2].x, spec[2].y, 28, 27)
 	# This camera command occupies the former decorative centre of the
 	# steering pad; there is no new panel or change to its footprint.
 	_home_cycle_button = _button(_steering, "", func(): view_requested.emit("home_cycle"))
@@ -624,11 +656,18 @@ func _ready() -> void:
 	_home_cycle_button.draw.connect(_draw_home_cycle_glyph)
 	_home_cycle_button.tooltip_text = "К базе/объектам · Home\nПервое нажатие: известный основной склад. Повторно: другие разведанные строения; если их нет — видимый экипаж. Только камера."
 	_place(_home_cycle_button, 43, 40, 28, 27)
+	if not _touch_keys.is_empty():_home_cycle_button.hide()
 	_crew_vitals_button = _button(_root,"Экипаж · U",func():view_requested.emit("crew_vitals"))
 	_crew_vitals_button.add_theme_font_size_override("font_size",12)
 	_crew_vitals_button.toggle_mode = true
 	_crew_vitals_button.tooltip_text = "Показать текущие задачи шахтёров, а также щит и еду, где они используются · U"
 	_crew_vitals_button.hide()
+	if not _touch_keys.is_empty():
+		_touch_group=_button(_root,"Группа",func():view_requested.emit("touch_group"))
+		_touch_group.toggle_mode=true
+		_touch_group.focus_mode=Control.FOCUS_NONE
+		_touch_group.add_theme_font_size_override("font_size",12)
+		_touch_group.hide()
 	_miner_dock = _panel(_root)
 	_miner_label = _label(_miner_dock, "", 13, MINT)
 	_crew_stack_cycle=_button(_miner_dock,"",func():crew_stack_requested.emit())
@@ -636,6 +675,11 @@ func _ready() -> void:
 	_crew_stack_cycle.tooltip_text="Выбрать следующего пешего шахтёра в этой точке. Это не приказ группе."
 	_crew_stack_cycle.hide()
 	_miner_label.mouse_filter=Control.MOUSE_FILTER_STOP
+	if not _touch_keys.is_empty():
+		_miner_label.gui_input.connect(func(event):
+			if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed and _miner_rename_allowed:
+				view_requested.emit("touch_name"))
+
 	_place(_miner_label, 12, 6, 212, 19)
 	_miner_shield_label = _label(_miner_dock, "", 11, MINT)
 	_miner_shield_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -2462,11 +2506,43 @@ func _fit_mission_title() -> void:
 	_title.mouse_filter = Control.MOUSE_FILTER_PASS if clipped else Control.MOUSE_FILTER_IGNORE
 
 
+func touch_camera_menu_open()->bool:
+	return is_instance_valid(_touch_camera_menu) and _touch_camera_menu.get_popup().visible
+
+func _clamp_touch_popup()->void:
+	if is_instance_valid(_touch_camera_menu):
+		TouchSafeArea.clamp_window(_touch_camera_menu.get_popup(),_touch_popup_safe)
+
+func set_touch_actions(mode: String, follow: bool, group: bool) -> void:
+	if _touch_keys.is_empty():return
+	if mode==_touch_last_mode and follow==_touch_last_follow and group==_touch_last_group:return
+	_touch_last_mode=mode
+	_touch_last_follow=follow
+	_touch_last_group=group
+	_touch_group.visible=group and not follow
+	_touch_group.set_pressed_no_signal(mode=="group")
+	for action in _touch_keys:
+		var b:Button = _touch_keys[action]
+		if action!="touch_camera":
+			b.toggle_mode=not follow and action in ["touch_move","touch_pickup","touch_rubble","touch_assist"]
+			b.set_pressed_no_signal(action == "touch_"+mode and not follow)
+	var labels: Dictionary = {"touch_move":"▲","touch_pickup":"▼","touch_rubble":"←","touch_assist":"→","touch_rotate_l":"↞","touch_rotate_r":"↠"} if follow else {"touch_move":"Идти","touch_pickup":"Взять","touch_rubble":"Убрать","touch_assist":"Помощь","touch_rotate_l":"↶","touch_rotate_r":"↷"}
+	for action in labels:_touch_keys[action].text=labels[action]
+
+const TouchSafeArea=preload("res://game/touch_safe_area.gd")
+var _touch_popup_safe:=Rect2()
+func set_touch_safe_rect(safe:Rect2,canvas:Rect2)->void:
+	if _touch_keys.is_empty():return
+	_touch_popup_safe=safe
+	TouchSafeArea.inset(_root,safe,canvas)
+	_layout()
+	_clamp_touch_popup.call_deferred()
+
 func _layout() -> void:
 	# Use actual usable canvas height, not a 1280x800 virtual window. Scaling
 	# slower than the resolution keeps controls legible without taking the same
 	# proportion of the scene on larger monitors. Ultrawide uses the same density.
-	var height := get_viewport().get_visible_rect().size.y
+	var height := _root.size.y if not _touch_keys.is_empty() else get_viewport().get_visible_rect().size.y
 	var base := 0.88*pow(clampf(height/720.0,0.65,3.5),0.38)
 	var zoom: float = {"auto": 1.0, "compact": 0.88, "large": 1.15}[_ui_scale_mode]
 	var max_zoom := 0.96 if height < 680.0 else 1.56
@@ -2492,7 +2568,11 @@ func _layout() -> void:
 	_place(_progress, 12, head_h - 4, bar_w - 24, 2)
 	var rail_w := 78.0
 	_place(_steering, w - edge - 147, h - edge - 111, 145, 110)
-	_place(_crew_vitals_button,w-edge-120,h-edge-140,118,25)
+	if _touch_keys.is_empty():_place(_crew_vitals_button,w-edge-120,h-edge-140,118,25)
+	else:
+		_place(_steering,w-edge-196,h-edge-140,196,140)
+		_place(_crew_vitals_button,w-edge-196,h-edge-185,96,40)
+		_place(_touch_group,w-edge-96,h-edge-185,96,40)
 	var rail_x := w - rail_w - edge
 	var rows := 0
 	var has_quick:=_has_quick_vehicle_page()
@@ -2525,36 +2605,57 @@ func _layout() -> void:
 	# icon height would otherwise collide with the steering controls.
 	var columns := 2 if _tool_page=="vehicles_quick" and available_slots/maxf(1,rows)<29.0 else 1
 	var slot_rows := ceili(float(rows)/columns)
-	if columns==2:
-		rail_w=140.
-		rail_x=w-rail_w-edge
-	var slot_h := clampf(available_slots / maxf(1, slot_rows), 29, 60)
-	# Reuse the exact former rail rectangle. One contextual command shares
-	# the work-page rows rather than adding a panel or taking more cave space.
-	var original_slots_height:=slot_rows*slot_h
 	var main_recruit:=_main_recruit_offered and _tool_page=="mine"
 	_main_recruit_button.visible=main_recruit
-	if main_recruit:
-		slot_rows+=1
-		slot_h=original_slots_height/slot_rows
-	_place(_rail, rail_x, panel_y, rail_w, original_slots_height + 38 + nav_count * 33)
+	var original_slots_height:float
+	var slot_h:float
+	if not _touch_keys.is_empty():
+		# Allocate the real remaining height, including caption/nav and a
+		# separate row for the full-width recruit action. Prefer wider icon
+		# columns over squeezing controls or covering the command panel.
+		available_slots=h-panel_y-edge-191-38-nav_count*37
+		columns=1
+		while columns<4 and (ceili(float(rows)/columns)+int(main_recruit))*47.0>available_slots:
+			columns+=1
+		slot_rows=ceili(float(rows)/columns)+int(main_recruit)
+		rail_w=88.0+72.0*(columns-1)
+		rail_x=w-rail_w-edge
+		slot_h=clampf(available_slots/maxf(1,slot_rows),1,60)
+		original_slots_height=slot_rows*slot_h
+	else:
+		if columns==2:
+			rail_w=140.
+			rail_x=w-rail_w-edge
+		slot_h=clampf(available_slots / maxf(1, slot_rows), 29, 60)
+		# Reuse former desktop rectangle. Contextual recruit shares rows.
+		original_slots_height=slot_rows*slot_h
+		if main_recruit:
+			slot_rows+=1
+			slot_h=original_slots_height/slot_rows
+	var nav_step:=37 if not _touch_keys.is_empty() else 33
+	_place(_rail, rail_x, panel_y, rail_w, original_slots_height + 38 + nav_count * nav_step)
 	_page_caption.text = {"mine":"РАБОТЫ","build":"СТРОЙКА","vehicles":"ТЕХНИКА","vehicles_quick":"БЫСТРО","vehicles_heavy":"БОЛЬШИЕ"}[_tool_page]
 	_place(_page_caption, 8, 8, rail_w - 16, 19)
 	var nav_y := 29 + slot_rows * slot_h
 	for category in ["mine", "build", "vehicles", "vehicles_quick", "vehicles_heavy"]:
 		var nav: Button = _page_buttons[category]
 		if nav.visible:
-			_place(nav, 9, nav_y, rail_w - 18, 30)
-			nav_y += 33
+			_place(nav, 9, nav_y, rail_w - 18, nav_step-3)
+			nav_y += nav_step
 	_place(_foot, edge, h - 48 - head_h - edge - 4, bar_w, 48)
 	_inspection.position.x = edge if h >= 700 else edge + 239
 	_layout_inspection()
-	_place(_flight, edge, panel_y, 46, 215)
-	_place(_defense_button, edge, panel_y + 220, 68, 27)
+	if _touch_keys.is_empty():
+		_place(_flight, edge, panel_y, 46, 215)
+		_place(_defense_button, edge, panel_y + 220, 68, 27)
+	else:
+		_place(_flight,edge,panel_y,62,282)
+		_place(_defense_button,edge,panel_y+287,83,36)
 	_layout_priority_panel()
 	for index in _flight_buttons.size():
 		var y := 7 + index * 32 + (7 if index >= 4 else 0)
-		_place(_flight_buttons[index], 7, y, 32, 28)
+		if _touch_keys.is_empty():_place(_flight_buttons[index], 7, y, 32, 28)
+		else:_place(_flight_buttons[index],7,7+index*44+(4 if index>=4 else 0),48,40)
 		_flight_buttons[index].add_theme_font_size_override("font_size", 18)
 		_flight_buttons[index].add_theme_color_override("font_color", Color("#d0ff9a") if index in [0,3] else Color("#fbf0d7"))
 		_flight_buttons[index].add_theme_stylebox_override("normal", _box(Color("#173836"), Color("#598378"), 5))
@@ -2567,7 +2668,7 @@ func _layout() -> void:
 		_place(_main_recruit_button,9,29,recruit_w,slot_h-4)
 		var recruit_glyph_size:=minf(minf(44.,slot_h-11),recruit_w-8)
 		_place(_main_recruit_glyph,(recruit_w-recruit_glyph_size)/2.,(slot_h-3-recruit_glyph_size)/2.,recruit_glyph_size,recruit_glyph_size)
-		index=1
+		index=columns if not _touch_keys.is_empty() else 1
 	for spec in TOOLS:
 		var id: String = spec[0]
 		if not _tools[id][0].visible:
@@ -2587,7 +2688,7 @@ func _layout() -> void:
 
 
 func toolbar_right_edge() -> float:
-	return (_flight.position.x + _flight.size.x)*_root.scale.x
+	return _root.position.x+(_flight.position.x + _flight.size.x)*_root.scale.x
 
 
 func set_resource_priority_inspection(active: bool, first: String, crystal_enabled: bool, ore_enabled: bool, split := false) -> void:
@@ -2696,7 +2797,7 @@ func _layout_priority_panel() -> void:
 		resource_height=maxf(resource_height,ceilf(_split_jobs_button.get_combined_minimum_size().y)+3.)
 	var height:float = base_height + (resource_height if _resource_priority_active else 0)
 	var edge := 12
-	var first_y := _flight.position.y + _flight.size.y + (35 if _defense_button.visible else 5)
+	var first_y := _flight.position.y + _flight.size.y + ((45 if not _touch_keys.is_empty() else 35) if _defense_button.visible else 5)
 	var room:bool = first_y + height < _foot.position.y
 	# The inspector can rise above the footer when a damaged building is
 	# selected. Respect its real bounds, including the expanded alarm desk.
@@ -2758,7 +2859,7 @@ func _wrap_status_tooltip(message: String) -> String:
 func set_crew_vitals_control(available: bool, enabled: bool) -> void:
 	_crew_vitals_button.visible = available
 	_crew_vitals_button.set_pressed_no_signal(enabled)
-	_crew_vitals_button.text = "Экипаж ✓ · U" if enabled else "Экипаж · U"
+	_crew_vitals_button.text = ("Состояние ✓" if enabled else "Состояние") if not _touch_keys.is_empty() else ("Экипаж ✓ · U" if enabled else "Экипаж · U")
 
 const THREAT_DISPATCH_LABELS:Dictionary={"crystal_loss":"Потери ЭК","monster":"Монстры","slug":"Слизни","drain":"Утечка","damage":"Повреждения","landslide":"Осыпь","trained":"Обучение","upgraded":"Улучшено"}
 const THREAT_DISPATCH_CREATURES:Dictionary={"rock":"Каменный монстр","ice":"Ледяной монстр","lava":"Лавовый монстр"}
@@ -3537,6 +3638,7 @@ func _draw_home_cycle_glyph() -> void:
 
 
 func _draw_steering() -> void:
+	if not _touch_keys.is_empty():return
 	var center := Vector2(57,54)
 	_steering.draw_circle(center + Vector2(0,3), 54, Color("#0c0e0fe8"))
 	_steering.draw_circle(center, 53, Color("#665f51"))

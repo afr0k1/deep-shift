@@ -2255,9 +2255,26 @@ func _sync_reinforcement_warning(sim):
 	_reinforcement_warning.rotation.y = atan2(cam.global_basis.z.x,cam.global_basis.z.z)
 	_reinforcement_warning.show()
 
-func _sync_infrastructure(sim):
-	var paths: Dictionary = sim.get("roads") if "roads" in sim else {}
-	var structures: Dictionary = sim.get("structures") if "structures" in sim else {}
+# Road shape needs only the actual revealed terrain revision, powered road
+# dictionary and oriented building records. On touch platforms retain these
+# exact snapshots, so static links do not get rebuilt/re-evaluated at the
+# render cadence. Building animation, damage, resource intake and selection
+# still update on every original frame. No sim state or visuals are removed.
+var _touch_road_revision:=-1
+var _touch_road_paths:Dictionary={}
+var _touch_road_structures:Dictionary={}
+var _touch_base_revision:=-1
+var _touch_base_cells:Array[Vector2i]=[]
+var touch_road_geometry_passes:=0
+var _touch_road_cache_enabled:=not ("--touch-test" in OS.get_cmdline_user_args() and "--no-touch-road-cache" in OS.get_cmdline_user_args())
+
+func _sync_road_geometry(sim,paths:Dictionary,structures:Dictionary)->void:
+	if touch_enabled and _touch_road_cache_enabled:
+		if _touch_road_revision==_terrain_revision and paths==_touch_road_paths and structures==_touch_road_structures:return
+		_touch_road_revision=_terrain_revision
+		_touch_road_paths=paths.duplicate()
+		_touch_road_structures=structures.duplicate(true)
+		touch_road_geometry_passes+=1
 	var apron_owners: Dictionary = sim.geology_apron_owners(structures,{})
 	for c in roads.keys():
 		if not paths.has(c) or not _revealed(sim,c) or kinds.get(c) == "lava":
@@ -2288,6 +2305,11 @@ func _sync_infrastructure(sim):
 		if previous.get("powered") != powered or previous.get("links") != links:
 			if not previous.is_empty(): previous.node.queue_free()
 			roads[c] = {"node":_road(c,powered,links),"powered":powered,"links":links}
+
+func _sync_infrastructure(sim):
+	var paths: Dictionary = sim.get("roads") if "roads" in sim else {}
+	var structures: Dictionary = sim.get("structures") if "structures" in sim else {}
+	_sync_road_geometry(sim,paths,structures)
 	for c in buildings.keys():
 		if not _revealed(sim,c) or (not structures.has(c) and kinds.get(c) != "base"):
 			buildings[c].node.queue_free()
@@ -2303,9 +2325,18 @@ func _sync_infrastructure(sim):
 	_sync_super_sites(sim)
 	_sync_damage_markers(sim, structures)
 	_sync_refinery_glows(sim, structures)
-	for c in kinds:
-		if kinds[c] == "base" and not structures.has(c):
-			_sync_building(c,"tool_store",true)
+	if touch_enabled and _touch_road_cache_enabled:
+		if _touch_base_revision!=_terrain_revision:
+			_touch_base_revision=_terrain_revision
+			_touch_base_cells.clear()
+			for c in kinds:
+				if kinds[c]=="base":_touch_base_cells.append(c)
+		for c in _touch_base_cells:
+			if not structures.has(c):_sync_building(c,"tool_store",true)
+	else:
+		for c in kinds:
+			if kinds[c] == "base" and not structures.has(c):
+				_sync_building(c,"tool_store",true)
 
 # Several carriers may legally use the same task tile. Only their rendered
 # feet spread to distinct places on the site; no path or simulation changes.
@@ -6170,22 +6201,16 @@ func _on_viewport_size_changed() -> void:
 	# automatic target extent change without snapping the player's position.
 	_fit()
 
-func _fit():
-	if not is_inside_tree() or size_cells == Vector2i.ZERO: return
-	if view_mode != "top":
-		_follow_camera()
-		return
-	cam.fov = 38.0
-	cam.near = 0.06
-	var viewport_size := get_viewport().get_visible_rect().size
+# Same optical fit as before; expose the distance numerator so touch
+# rotation can preserve apparent map scale instead of auto-refitting a
+# rectangular cavern each time its heading changes.
+func _top_fit_distance(at_orbit:float,viewport_size:Vector2)->float:
 	var aspect := viewport_size.x / maxf(1,viewport_size.y)
-	var focus := center + pan
-	var direction := Vector3(sin(orbit),top_camera_elevation,cos(orbit)).normalized()
+	var direction := Vector3(sin(at_orbit),top_camera_elevation,cos(at_orbit)).normalized()
 	var basis := Basis.looking_at(-direction)
-	var h_fov := tan(deg_to_rad(cam.fov*0.5))
+	var h_fov := tan(deg_to_rad(38.0*0.5))
 	var extent := focus_cells*0.5
 	var distance := 0.0
-	# Fit the entire footprint using perspective depth as well as width/height.
 	for x in [-extent.x,extent.x]:
 		for z in [-extent.y,extent.y]:
 			for y in [-0.45,2.15]:
@@ -6193,6 +6218,19 @@ func _fit():
 				var depth := p.dot(basis.z)
 				distance = maxf(distance,depth + absf(p.dot(basis.x))/(h_fov*aspect*0.91))
 				distance = maxf(distance,depth + absf(p.dot(basis.y))/(h_fov*0.78))
+	return distance
+
+func _fit(refresh_jobs:=true):
+	if not is_inside_tree() or size_cells == Vector2i.ZERO: return
+	if view_mode != "top":
+		_follow_camera()
+		return
+	cam.fov = 38.0
+	cam.near = 0.06
+	var viewport_size := get_viewport().get_visible_rect().size
+	var focus := center + pan
+	var direction := Vector3(sin(orbit),top_camera_elevation,cos(orbit)).normalized()
+	var distance:=_top_fit_distance(orbit,viewport_size)
 	# Optical composition only: do not manipulate player pan, orbit or scroll
 	# zoom when the pocket opens. Leave extra HUD clearance in short windows.
 	var framing := (1.14 if viewport_size.y<600 else 1.26) if frame_scale_for_power_mission else 1.0
@@ -6202,7 +6240,7 @@ func _fit():
 	cam.far = maxf(350.0,camera_distance + size_cells.length()*2.0)
 	cam.position = focus + direction * camera_distance
 	cam.look_at(focus)
-	refresh_cutaway()
+	if refresh_jobs:refresh_cutaway()
 
 func _wall_height(cell: Vector2i) -> float:
 	var tile: Node3D = terrain.get(cell)
@@ -6793,7 +6831,7 @@ func _process(delta: float) -> void:
 	_update_keyboard_orbit(direction, delta)
 	var cursor:=get_viewport().get_mouse_position()
 	var busy:=Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)
-	_tick_edge_pan(cursor,delta,can_orbit and not get_viewport().gui_get_focus_owner() is LineEdit,busy or get_viewport().gui_get_hovered_control()!=null)
+	_tick_edge_pan(cursor,delta,not touch_enabled and can_orbit and not get_viewport().gui_get_focus_owner() is LineEdit,busy or get_viewport().gui_get_hovered_control()!=null)
 
 func _reset_edge_pan()->void:
 	_edge_age=0.
@@ -6962,7 +7000,223 @@ func _cancel_unhandled_crew_release(drag_id: int) -> void:
 	if drag_id == _crew_box_drag_id:
 		_cancel_crew_drag()
 
+# Native touch is independent from mouse input. Android still emulates mouse
+# for Controls; the world consumes only the native contact stream.
+var touch_enabled := OS.has_feature("android") or "--touch-test" in OS.get_cmdline_user_args()
+var touch_mode := "tap"
+var _touch_points: Dictionary = {}
+var _touch_start := Vector2.ZERO
+var _touch_last := Vector2.ZERO
+var _touch_started := 0
+var _touch_moved := false
+var _touch_multiple := false
+var _touch_rejected := false
+var touch_modal := false
+var touch_safe_rect:=Rect2()
+const TOUCH_PAIR_MIN_SPAN:=18.0
+const TOUCH_TWIST_DEADZONE:=PI/120.0 # 1.5 degrees, with continuous hysteresis.
+var _touch_pair_mid:=Vector2.ZERO
+var _touch_pair_vector:=Vector2.ZERO
+var _touch_twist_reference:=0.0
+var _touch_pair_pending:=false
+var _touch_pair_generation:=0
+
+
+func _touch_pointer_blocked(point:Vector2)->bool:
+	return (touch_safe_rect.has_area() and not touch_safe_rect.has_point(point)) or _is_crew_pointer_blocked(point)
+
+
+func _touch_pair_positions()->PackedVector2Array:
+	var ids:Array=_touch_points.keys()
+	ids.sort()
+	return PackedVector2Array([_touch_points[ids[0]],_touch_points[ids[1]]]) if ids.size()==2 else PackedVector2Array()
+
+func _rebase_touch_pair()->void:
+	_touch_pair_generation+=1
+	_touch_pair_pending=false
+	var points:=_touch_pair_positions()
+	if points.size()!=2:
+		_touch_pair_vector=Vector2.ZERO
+		return
+	_touch_pair_mid=(points[0]+points[1])*.5
+	_touch_pair_vector=points[1]-points[0]
+	_touch_twist_reference=_touch_pair_vector.angle()
+
+func _touch_ground(point:Vector2)->Vector3:
+	var origin:=cam.project_ray_origin(point)
+	var ray:=cam.project_ray_normal(point)
+	if absf(ray.y)<.0001:return Vector3.INF
+	var distance:=-origin.y/ray.y
+	return origin+ray*distance if distance>=0.0 else Vector3.INF
+
+func _apply_touch_camera_transform(old_mid:Vector2,new_mid:Vector2,pinch:float,twist:float)->void:
+	var anchor:=_touch_ground(old_mid)
+	if not anchor.is_finite():return
+	var old_focus:=center+pan
+	var old_orbit:=orbit
+	var old_zoom:=zoom
+	if not is_zero_approx(twist):
+		orbit=wrapf(orbit+twist,-PI,PI)
+		# Normal desktop orbit deliberately fits the footprint at a new angle.
+		# A touch twist instead keeps the apparent scale unless also pinching.
+		var size:=get_viewport().get_visible_rect().size
+		pinch*=_top_fit_distance(orbit,size)/maxf(.001,_top_fit_distance(old_orbit,size))
+	zoom=clampf(zoom*pinch,.45 if keep_shore_work_scale else .7,3.0)
+	var optics_changed:=not is_equal_approx(orbit,old_orbit) or not is_equal_approx(zoom,old_zoom)
+	if optics_changed:
+		_fit(false)
+	var now:=_touch_ground(new_mid)
+	if now.is_finite():
+		var focus:=center+pan+anchor-now
+		focus.x=clampf(focus.x,-.5,size_cells.x-.5)
+		focus.y=old_focus.y
+		focus.z=clampf(focus.z,-.5,size_cells.y-.5)
+		pan=focus-center
+	var moved:=not (center+pan).is_equal_approx(old_focus)
+	if moved or optics_changed:
+		_auto_frame=false
+		_manual_pan_chosen=true
+		_orbit_chosen=_orbit_chosen or not is_equal_approx(orbit,old_orbit)
+		_scroll_zoom_chosen=_scroll_zoom_chosen or not is_equal_approx(zoom,old_zoom)
+		camera_navigation_serial+=1
+		_fit()
+
+func _flush_touch_pair(generation:int)->void:
+	if generation!=_touch_pair_generation or not _touch_pair_pending:return
+	_touch_pair_pending=false
+	if not _touch_world_active() or _touch_rejected or _touch_points.size()!=2:return
+	var points:=_touch_pair_positions()
+	if _touch_pointer_blocked(points[0]) or _touch_pointer_blocked(points[1]):
+		_touch_rejected=true
+		return
+	var mid:Vector2=(points[0]+points[1])*.5
+	var vector:Vector2=points[1]-points[0]
+	var old_span:=_touch_pair_vector.length()
+	var span:=vector.length()
+	var factor:=1.0
+	var twist:=0.0
+	var segment:=vector-_touch_pair_vector
+	var closest:=_touch_pair_vector
+	if segment.length_squared()>.0001:
+		var t:=clampf(-_touch_pair_vector.dot(segment)/segment.length_squared(),0.0,1.0)
+		closest+=segment*t
+	if old_span>=TOUCH_PAIR_MIN_SPAN and span>=TOUCH_PAIR_MIN_SPAN and closest.length()>=TOUCH_PAIR_MIN_SPAN:
+		factor=span/old_span
+		# Difference on the circle, not raw subtraction across +PI/-PI.
+		var change:=angle_difference(_touch_twist_reference,vector.angle())
+		if absf(change)>TOUCH_TWIST_DEADZONE:
+			twist=signf(change)*(absf(change)-TOUCH_TWIST_DEADZONE)
+			_touch_twist_reference=wrapf(_touch_twist_reference+twist,-PI,PI)
+	else:
+		# Coincident/crossing fingers have no stable bearing or scale.
+		# Rebase without an angular/zoom jump as they separate again.
+		_touch_twist_reference=vector.angle()
+	_apply_touch_camera_transform(_touch_pair_mid,mid,factor,twist)
+	_touch_pair_mid=mid
+	_touch_pair_vector=vector
+
+func cancel_touch() -> void:
+	if touch_mode=="group":_cancel_crew_drag()
+	_touch_points.clear()
+	_rebase_touch_pair()
+	_touch_moved = false
+	_touch_multiple = false
+	_touch_rejected = false
+
+func _touch_world_active() -> bool:
+	return visible and not orbit_input_blocked and not touch_modal and view_mode == "top" and last_sim != null and not last_sim.finished and not last_sim.failed
+
+func _touch_event(event: InputEvent) -> void:
+	if not _touch_world_active():
+		cancel_touch()
+		return
+	if event is InputEventScreenTouch:
+		var point: Vector2 = event.position
+		if event.pressed:
+			if _touch_points.is_empty():
+				_touch_start = point
+				_touch_last = point
+				_touch_started = Time.get_ticks_msec()
+				_touch_moved = false
+				_touch_multiple = false
+				_touch_rejected = _touch_pointer_blocked(point)
+				if touch_mode=="group" and not _touch_rejected and crew_box_enabled and allow_vehicle_pick and not animation_paused:
+					_crew_box_pending=true
+					_crew_box_start=point
+					_crew_box_end=point
+			else:
+				if touch_mode=="group":_cancel_crew_drag()
+				_touch_multiple = true
+				_touch_rejected = _touch_rejected or _touch_pointer_blocked(point)
+				_flush_touch_pair(_touch_pair_generation)
+			_touch_points[event.index] = point
+			_rebase_touch_pair()
+			return
+		if not _touch_points.has(event.index):return
+		if event.canceled or (_touch_multiple and _touch_pointer_blocked(point)):_touch_rejected=true
+		else:_flush_touch_pair(_touch_pair_generation)
+		_touch_points.erase(event.index)
+		_rebase_touch_pair()
+		if touch_mode=="group" and _crew_box_pending:
+			if not event.canceled and not _touch_rejected and not _touch_multiple and _touch_moved and not animation_paused and not _touch_pointer_blocked(point):
+				_crew_box_end=point
+				_finish_crew_box()
+			else:_cancel_crew_drag()
+			touch_mode="tap"
+		elif not event.canceled and not _touch_rejected and not _touch_multiple and not _touch_moved and point.distance_to(_touch_start)<12.0 and not _touch_pointer_blocked(point):
+			var mode := touch_mode
+			if mode == "tap" and Time.get_ticks_msec()-_touch_started>=480:mode="move"
+			_touch_dispatch(point,mode)
+			touch_mode = "tap"
+		if _touch_points.is_empty():cancel_touch()
+	elif event is InputEventScreenDrag and _touch_points.has(event.index):
+		var point: Vector2 = event.position
+		_touch_points[event.index] = point
+		if _touch_rejected:return
+		if _touch_points.size() == 2:
+			# Godot can emit one drag per finger for the same physical move.
+			# Coalesce them before measuring the pair so translating both
+			# fingers never introduces a transient false twist/pinch.
+			if _touch_pointer_blocked(point):
+				_touch_rejected=true
+				return
+			if not _touch_pair_pending:
+				_touch_pair_pending=true
+				_flush_touch_pair.call_deferred(_touch_pair_generation)
+			return
+		if _touch_multiple:return
+		if not _touch_moved and point.distance_to(_touch_start)>=12.0:
+			_touch_moved = true
+		if _touch_moved:
+			if touch_mode=="group":
+				if _crew_box_pending:
+					_crew_box_end=point
+					_crew_box_overlay.queue_redraw()
+				return
+			_pan_pixels(-(point-_touch_last))
+			_touch_last=point
+
+func _touch_dispatch(point: Vector2, mode: String) -> void:
+	if not _touch_world_active() or _touch_pointer_blocked(point):return
+	last_mouse=point
+	if mode in ["tap","assist"]:
+		_activate_primary_pointer(mode=="assist")
+		return
+	var destination:=_pick(point)
+	if not kinds.has(destination) or animation_paused:return
+	if mode=="pickup" and selected_miner>=0:
+		if not _issue_specimen_pick(destination,point):pile_command.emit(destination)
+	elif mode=="rubble" and _personal_rubble_selection() and _personal_rubble_gesture_available():
+		rubble_command.emit(destination)
+	elif mode=="move" and (selected_miner>=0 or _command_vehicle_selected() or not crew_box_indices.is_empty()):
+		ground_command.emit(destination)
+
 func _input(event) -> void:
+	if touch_enabled:
+		if event is InputEventScreenTouch or event is InputEventScreenDrag:
+			_touch_event(event)
+			return
+		if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:return
 	if event is InputEventMouseMotion and visible:
 		_edge_pointer_seen=true
 		last_mouse=event.position
@@ -6977,6 +7231,7 @@ func _input(event) -> void:
 		_cancel_unhandled_crew_release.call_deferred(_crew_box_drag_id)
 
 func _unhandled_input(event):
+	if touch_enabled and event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:return
 	if not visible or orbit_input_blocked or view_mode != "top": return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		# The PC vehicle interaction: a second click on the selected laser

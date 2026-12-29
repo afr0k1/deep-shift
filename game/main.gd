@@ -728,8 +728,73 @@ func _focus_last_crystal() -> void:
 	if hud.can_focus_crystal() and _has_crystal_contact():
 		world.focus_cell(_last_crystal_contact, 6.5)
 
+func _notification(what: int) -> void:
+	if what not in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_GO_BACK_REQUEST] or not is_node_ready() or not is_instance_valid(world) or not world.touch_enabled:return
+	world.cancel_touch()
+	world.touch_mode="tap"
+	_cancel_follow_hold()
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if _name_dialog.visible:_cancel_worker_name()
+		elif _quit_dialog.visible:
+			_quit_dialog.hide()
+			_quit_dialog.canceled.emit()
+		elif _evacuation_dialog.visible:
+			_evacuation_dialog.hide()
+			_evacuation_dialog.canceled.emit()
+		elif graphics_menu.visible:
+			if not graphics_menu.close_touch_popup():_close_graphics()
+		elif pause_menu.visible:
+			if pause_menu.confirming_restart:pause_menu._restart_prompt(false)
+			else:_close_pause_menu()
+		elif hud.touch_camera_menu_open():hud._touch_camera_menu.get_popup().hide()
+		elif world.visible:
+			var back:=InputEventKey.new()
+			back.keycode=KEY_ESCAPE
+			back.pressed=true
+			_unhandled_key_input(back)
+		else:_confirm_quit()
+		return
+	if world.visible and not sim.finished and not sim.failed:
+		_open_pause_menu()
+		_save_current_mission()
+		paused=true
+		world.animation_paused=true
+		_update_speed_label()
+		_sync_mine_ambience()
+
+const TouchSafeArea=preload("res://game/touch_safe_area.gd")
+var _touch_safe_rect:=Rect2()
+var _touch_safe_canvas:=Rect2()
+var _touch_safe_poll:=0.0
+var _touch_pause_overlay_key:Array=[]
+
+func _refresh_touch_safe_area()->void:
+	if not world.touch_enabled:return
+	var canvas:=get_viewport().get_visible_rect()
+	var safe:=TouchSafeArea.current(get_viewport())
+	if safe==_touch_safe_rect and canvas==_touch_safe_canvas:return
+	_touch_safe_rect=safe
+	_touch_safe_canvas=canvas
+	world.touch_safe_rect=safe
+	hud.set_touch_safe_rect(safe,canvas)
+	radar.set_touch_safe_rect(safe)
+	menu.set_touch_safe_rect(safe)
+	pause_menu.set_touch_safe_rect(safe,canvas)
+	graphics_menu.set_touch_safe_rect(safe,canvas)
+
 func _process(delta: float) -> void:
+	if world.touch_enabled:
+		_touch_safe_poll-=delta
+		if _touch_safe_poll<=0.0 or get_viewport().get_visible_rect()!=_touch_safe_canvas or "--touch-test" in OS.get_cmdline_user_args():
+			_touch_safe_poll=.25
+			_refresh_touch_safe_area()
+		world.touch_modal=not hud.visible or menu.visible or pause_menu.visible or graphics_menu.visible or _name_dialog.visible or _evacuation_dialog.visible or _quit_dialog.visible or is_instance_valid(hud._homecoming) or hud.touch_camera_menu_open()
+		if world.touch_modal:
+			world.cancel_touch()
+			world.touch_mode="tap"
+		hud.set_touch_actions(world.touch_mode,world.view_mode!="top",world.crew_box_enabled and not paused and not sim.failed and not sim.finished)
 	if current_id.is_empty() or not world.visible:
+		_touch_pause_overlay_key.clear()
 		return
 	var modal: bool = graphics_menu.visible or (_evacuation_dialog.visible or _name_dialog.visible) or _quit_dialog.visible
 	if not paused and not modal:
@@ -738,6 +803,16 @@ func _process(delta: float) -> void:
 		world.clear_crew_box()
 	world.orbit_input_blocked = modal or pause_menu.visible
 	world.animation_paused = modal or paused
+	# The opaque Android expedition pause panel owns all field interaction.
+	# Its first frame (and any state/layout change) still synchronizes the
+	# full scene. Repeating identical terrain/actor/lighting work while the
+	# simulation cannot advance only wastes CPU/battery. Quick pause on the
+	# uncovered field, graphics edits, dialogs and desktop remain unchanged.
+	if world.touch_enabled and paused and pause_menu.visible and not modal and not sim.finished and not sim.failed and not _power_arrival.active():
+		var overlay_key:Array=[current_id,sim.elapsed_ticks,sim.message,world.camera_navigation_serial,_touch_safe_rect,_touch_safe_canvas,pause_menu.reading_brief,pause_menu.confirming_restart]
+		if overlay_key==_touch_pause_overlay_key:return
+		_touch_pause_overlay_key=overlay_key
+	else:_touch_pause_overlay_key.clear()
 	_sync_mine_ambience()
 	_update_fog()
 	_sync_found_notices()
@@ -984,6 +1059,7 @@ func _show_menu(report_page: String = "",focus_lesson:String="") -> void:
 	menu.show_campaign(Campaign.catalog(completed), completed.duplicate(), MissionSave.checkpoint_ids(Campaign.PLAYABLE.keys(),_campaign_path(MissionSave.SLOT),_campaign_path(MissionSave.CHECKPOINT_DIR)), report_page, _opened_by_report if report_page=="mission" else [], best_mission_ticks,last_mission_results,completed_practices.duplicate(),focus_lesson)
 
 func _open_pause_menu() -> void:
+	_touch_pause_overlay_key.clear()
 	_clear_truck_load()
 	world.clear_crew_box()
 	_cancel_follow_hold()
@@ -1085,6 +1161,7 @@ func _brief_progress()->String:
 
 
 func _close_pause_menu() -> void:
+	_touch_pause_overlay_key.clear()
 	if not pause_menu.visible:
 		return
 	pause_menu.hide()
@@ -1461,6 +1538,38 @@ func _tick_follow_hold() -> void:
 		_follow_step_or_drill(unit, key)
 
 func _view_action(action: String) -> void:
+	if world.touch_enabled and action.begins_with("touch_"):
+		if action.begins_with("touch_hold_"):
+			if world.view_mode!="top" and not paused:
+				var key:Key={"move":KEY_UP,"pickup":KEY_DOWN,"rubble":KEY_LEFT,"assist":KEY_RIGHT,"rotate_l":KEY_Z,"rotate_r":KEY_X}.get(action.trim_prefix("touch_hold_"),KEY_NONE)
+				if key!=KEY_NONE:_follow_cursor_input(key)
+			return
+		if action.begins_with("touch_release_"):
+			if world.view_mode!="top":_cancel_follow_hold()
+			return
+		if action == "touch_next_worker":
+			_reset_home_cycle()
+			world.cycle_camera_worker()
+		elif action == "touch_frame":
+			_reset_home_cycle()
+			world.set_view_mode("top")
+			world._frame_board(sim)
+		elif action == "touch_name":
+			_open_worker_name()
+		elif action == "touch_pause":
+			_time_action("pause")
+		elif action == "touch_goal":
+			_focus_field_goal()
+		elif world.view_mode!="top":
+			# Direction controls use button-down/up to preserve held stepping;
+			# their release-generated pressed signal must never issue a second step.
+			return
+		elif action in ["touch_rotate_l","touch_rotate_r"]:
+			world._rotate_orbit(0.15 if action=="touch_rotate_l" else -0.15)
+		else:
+			var choice:=action.trim_prefix("touch_")
+			world.touch_mode="tap" if world.touch_mode==choice else choice
+		return
 	if action=="home_cycle":
 		_focus_home_cycle()
 		return

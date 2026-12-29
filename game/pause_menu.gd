@@ -31,6 +31,9 @@ var _resume: Button
 var _save: Button
 var _status: Label
 var _buttons: Array[Button] = []
+var _touch_center:CenterContainer
+var _touch_brief_nav:HBoxContainer
+const TouchSafeArea=preload("res://game/touch_safe_area.gd")
 
 func _ready() -> void:
 	layer = 15
@@ -41,6 +44,7 @@ func _ready() -> void:
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var center := CenterContainer.new()
+	_touch_center=center
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	backdrop.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -87,6 +91,22 @@ func _ready() -> void:
 	list.add_child(_brief_text)
 	list.move_child(_brief_text,_resume.get_index())
 	_brief_text.hide()
+	if OS.has_feature("android") or "--touch-test" in OS.get_cmdline_user_args():
+		_touch_brief_nav=HBoxContainer.new()
+		_touch_brief_nav.alignment=BoxContainer.ALIGNMENT_CENTER
+		list.add_child(_touch_brief_nav)
+		list.move_child(_touch_brief_nav,_resume.get_index())
+		var previous:=Button.new()
+		var following:=Button.new()
+		previous.text="▲ Назад"
+		following.text="▼ Далее"
+		for button in [previous,following]:
+			button.custom_minimum_size=Vector2(130,42)
+			_touch_brief_nav.add_child(button)
+		previous.pressed.connect(func():scroll_brief(-1))
+		following.pressed.connect(func():scroll_brief(1))
+		_touch_brief_nav.hide()
+		_brief_text.custom_minimum_size.y=200
 	_cancel_restart.hide()
 	_accept_restart.hide()
 	_status = _label("", 13, DIM)
@@ -97,6 +117,9 @@ func _ready() -> void:
 	_profile_retry.hide()
 	hide()
 
+
+func set_touch_safe_rect(safe:Rect2,canvas:Rect2)->void:
+	TouchSafeArea.inset(_touch_center,safe,canvas)
 
 func _brief_line(list:VBoxContainer,font_size:int,tint:Color)->Label:
 	var line:=Label.new()
@@ -109,6 +132,7 @@ func _brief_line(list:VBoxContainer,font_size:int,tint:Color)->Label:
 
 func open(title: String, allow_save: bool, has_brief := false) -> void:
 	reading_brief=false
+	if is_instance_valid(_touch_brief_nav):_touch_brief_nav.hide()
 	_brief_goal.hide();_brief_progress.hide()
 	_brief_available=has_brief
 	_brief_text.hide()
@@ -145,6 +169,7 @@ func show_brief(text:String,goal:String="",progress:String="")->void:
 	_brief_progress.visible=not progress.is_empty()
 	_brief_text.text=text
 	_brief_text.show()
+	if is_instance_valid(_touch_brief_nav):_touch_brief_nav.show()
 	_brief_text.scroll_to_line(0)
 	_resume.text="Вернуться в шахту  ·  Esc"
 	_resume.show()

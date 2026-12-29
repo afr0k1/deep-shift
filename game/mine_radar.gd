@@ -31,6 +31,7 @@ var _sweep := 0.0
 var _discovery_pending := false
 var _toolbar_right := DEFAULT_TOOLBAR_RIGHT
 var _ui_mode := "auto"
+var _touch_ui:=OS.has_feature("android") or "--touch-test" in OS.get_cmdline_user_args()
 
 const ZOOM_LEVELS := [1.0,1.5,2.2,3.2]
 var _zoom_step := 0
@@ -51,7 +52,7 @@ func _ready() -> void:
 	layer = 11
 	panel.radar=self
 	add_child(panel)
-	panel.size = DESIGN_SIZE
+	panel.size = Vector2(194,222) if _touch_ui else DESIGN_SIZE
 	_layout_panel()
 	get_viewport().size_changed.connect(_layout_panel)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -67,9 +68,14 @@ func _control(label:String,hint:String,x:float,action:Callable)->Button:
 	var button:=Button.new()
 	button.text=label
 	button.tooltip_text=hint
-	button.position=Vector2(x,5)
-	button.custom_minimum_size=Vector2(19,15)
-	button.add_theme_font_size_override("font_size",11)
+	if _touch_ui:
+		button.position=Vector2(9+59*roundi((x-108.0)/21.0),182)
+		button.custom_minimum_size=Vector2(56,36)
+		button.add_theme_font_size_override("font_size",20)
+	else:
+		button.position=Vector2(x,5)
+		button.custom_minimum_size=Vector2(19,15)
+		button.add_theme_font_size_override("font_size",11)
 	button.focus_mode=Control.FOCUS_NONE
 	var style:=StyleBoxFlat.new()
 	style.bg_color=Color("213a32")
@@ -155,6 +161,11 @@ func set_toolbar_clearance(logical_right_x: float) -> void:
 	_toolbar_right = maxf(0.0,logical_right_x)
 	_layout_panel()
 
+var _touch_safe_rect:=Rect2()
+func set_touch_safe_rect(safe:Rect2)->void:
+	_touch_safe_rect=safe
+	_layout_panel()
+
 func _layout_panel() -> void:
 	if not is_inside_tree(): return
 	var viewport := get_viewport()
@@ -162,16 +173,22 @@ func _layout_panel() -> void:
 	# Convert back to local coordinates if embedded in a stretched viewport.
 	var stretch := viewport.get_final_transform().get_scale().abs()
 	stretch = Vector2(maxf(stretch.x,0.01),maxf(stretch.y,0.01))
-	var canvas := viewport.get_visible_rect().size
+	var safe:Rect2=_touch_safe_rect if _touch_safe_rect.has_area() else viewport.get_visible_rect()
+	var canvas := safe.size
 	var pixels := canvas * stretch
 	var preference := 0.88 if _ui_mode == "compact" else 1.15 if _ui_mode == "large" else 1.0
 	var diameter := roundf(clampf(clampf(minf(pixels.x,pixels.y)*0.188,128.0,264.0)*preference,120.0,298.0))
 	var factor := diameter/DESIGN_SIZE.x
-	panel.scale = Vector2.ONE*factor/stretch
+	if _touch_ui:
+		# Use logical viewport units, not high-DPI framebuffer pixels; large
+		# mobile radar buttons sit under the map, never over map cells.
+		var logical_diameter:=clampf(minf(canvas.x*.30,canvas.y*.29)*preference,172.0,282.0)
+		panel.scale=Vector2.ONE*logical_diameter/DESIGN_SIZE.x
+	else:panel.scale = Vector2.ONE*factor/stretch
 	var vertical_margin := clampf(pixels.y*0.016,10.0,18.0)/stretch.y
 	var x := _toolbar_right + 10.0/stretch.x
 	# At nonstandard tiny sizes prioritize the map, never extend past the viewport.
-	panel.position = Vector2(clampf(x,6.0,maxf(6.0,canvas.x-panel.size.x*panel.scale.x-6.0)),vertical_margin)
+	panel.position = Vector2(clampf(x,safe.position.x+6.0,maxf(safe.position.x+6.0,safe.end.x-panel.size.x*panel.scale.x-6.0)),safe.position.y+vertical_margin)
 	panel.queue_redraw()
 
 func render(active_sim, delta: float) -> void:

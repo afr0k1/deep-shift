@@ -33,6 +33,13 @@ var _music_readout := Label.new()
 var _orbit_speed := HSlider.new()
 var _orbit_readout := Label.new()
 var _frame: PanelContainer
+var _touch_center:CenterContainer
+var _touch_scroll:ScrollContainer
+var _touch_safe_height:=0.0
+var _touch_safe_rect:=Rect2()
+var _scroll_up:Button
+var _scroll_down:Button
+const TouchSafeArea=preload("res://game/touch_safe_area.gd")
 var _rows: GridContainer
 var _stack: VBoxContainer
 var _eyebrow:Label
@@ -49,6 +56,7 @@ func _ready() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.color = Color("#070b11d9")
 	var center := CenterContainer.new()
+	_touch_center=center
 	shade.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var frame := PanelContainer.new()
@@ -69,7 +77,15 @@ func _ready() -> void:
 	rows.columns = 2
 	rows.add_theme_constant_override("h_separation", 36)
 	rows.add_theme_constant_override("v_separation", 4)
-	stack.add_child(rows)
+	if OS.has_feature("android") or "--touch-test" in OS.get_cmdline_user_args():
+		_touch_scroll=ScrollContainer.new()
+		_touch_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		_touch_scroll.scroll_deadzone=10
+		_touch_scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		stack.add_child(_touch_scroll)
+		rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		_touch_scroll.add_child(rows)
+	else:stack.add_child(rows)
 	rows.add_child(_label("Качество 3D", TEXT, 17))
 	rows.add_child(_quality)
 	for title in ["Низкое", "Среднее", "Высокое"]:
@@ -116,6 +132,12 @@ func _ready() -> void:
 	_percent_row(rows,_machine_volume,_machine_readout,"Двигатели машин и работа бура. Не меняет шаги, обвалы и музыку.")
 	rows.add_child(_label("Музыка", TEXT, 17))
 	_percent_row(rows, _music_volume, _music_readout, "Только фоновая музыка. Не меняет громкость игровых эффектов.")
+	if is_instance_valid(_touch_scroll):
+		# The Android window is immersive and engine-managed. These PC-only
+		# controls were previously displayed but did not change touch behavior.
+		for control in [_fullscreen,_vsync,_edge_pan]:
+			rows.get_child(control.get_index()-1).hide()
+			control.hide()
 	for control in [_quality,_fullscreen,_vsync,_edge_pan,_field_hints,_classic_selection_hold,_context_terrain_card,_hud_scale,_apply,_back]:
 		control.add_theme_font_size_override("font_size", 17)
 		control.add_theme_color_override("font_color", TEXT)
@@ -133,6 +155,20 @@ func _ready() -> void:
 	stack.add_child(actions)
 	_back.text = "Назад"
 	_apply.text = "Применить"
+	if is_instance_valid(_touch_scroll):
+		_scroll_up=Button.new()
+		_scroll_down=Button.new()
+		_scroll_up.text="▲"
+		_scroll_down.text="▼"
+		for button in [_scroll_up,_scroll_down]:
+			button.custom_minimum_size=Vector2(52,44)
+			actions.add_child(button)
+		_scroll_up.pressed.connect(func():_scroll_settings(-1))
+		_scroll_down.pressed.connect(func():_scroll_settings(1))
+		var bar:=_touch_scroll.get_v_scroll_bar()
+		bar.changed.connect(_sync_scroll_buttons)
+		bar.value_changed.connect(func(_value:float):_sync_scroll_buttons())
+		_sync_scroll_buttons.call_deferred()
 	actions.add_child(_back)
 	actions.add_child(_apply)
 	_quality.item_selected.connect(_describe)
@@ -141,12 +177,58 @@ func _ready() -> void:
 		"quality":LEVELS[_quality.selected], "fullscreen":_fullscreen.button_pressed,
 		"vsync":_vsync.button_pressed, "edge_pan":_edge_pan.button_pressed, "field_hints":_field_hints.button_pressed, "classic_selection_hold":_classic_selection_hold.button_pressed, "context_terrain_card":_context_terrain_card.button_pressed, "cave_light":int(_cave_light.value), "hud_scale":HUD_SCALES[_hud_scale.selected],
 		"sound_volume":int(_sound_volume.value), "machine_volume":int(_machine_volume.value), "music_volume":int(_music_volume.value), "orbit_speed":int(_orbit_speed.value)}))
+	if is_instance_valid(_touch_scroll):
+		for option in [_quality,_hud_scale]:
+			var popup:PopupMenu=option.get_popup()
+			popup.add_theme_font_size_override("font_size",17)
+			popup.add_theme_constant_override("v_separation",12)
+			popup.visibility_changed.connect(func():
+				if popup.visible:TouchSafeArea.clamp_window.call_deferred(popup,_touch_safe_rect))
 	get_viewport().size_changed.connect(_resize_density)
 	_resize_density()
 	hide()
 
+func close_touch_popup()->bool:
+	if not is_instance_valid(_touch_scroll):return false
+	for option in [_quality,_hud_scale]:
+		if option.get_popup().visible:
+			option.get_popup().hide()
+			return true
+	return false
+
+func _sync_scroll_buttons()->void:
+	if not is_instance_valid(_touch_scroll) or not is_instance_valid(_scroll_up):return
+	var bar:=_touch_scroll.get_v_scroll_bar()
+	_scroll_up.disabled=bar.value<=bar.min_value+.5
+	_scroll_down.disabled=bar.value>=maxf(bar.min_value,bar.max_value-bar.page)-.5
+
+func _scroll_settings(direction:int)->void:
+	var bar:=_touch_scroll.get_v_scroll_bar()
+	bar.value+=direction*maxf(44.0,bar.page-32.0)
+
+func set_touch_safe_rect(safe:Rect2,canvas:Rect2)->void:
+	_touch_safe_height=safe.size.y
+	_touch_safe_rect=safe
+	TouchSafeArea.inset(_touch_center,safe,canvas)
+	_resize_density()
+
 func _resize_density()->void:
 	var compact:=get_viewport().get_visible_rect().size.y<660.
+	if is_instance_valid(_touch_scroll):
+		var height:=_touch_safe_height if _touch_safe_height>0.0 else get_viewport().get_visible_rect().size.y
+		_eyebrow.hide()
+		_stack.add_theme_constant_override("separation",4)
+		_rows.add_theme_constant_override("v_separation",6)
+		_title.add_theme_font_size_override("font_size",26)
+		_frame.add_theme_stylebox_override("panel",_plate(Color("#322b29"),Color("#897454"),12))
+		_touch_scroll.custom_minimum_size=Vector2(560,maxf(120.0,height-186.0))
+		for node in _rows.get_children():
+			if node is Label:node.add_theme_font_size_override("font_size",17)
+		for slider in [_orbit_speed,_cave_light,_machine_volume,_sound_volume,_music_volume]:slider.custom_minimum_size.y=38
+		for control in [_quality,_field_hints,_classic_selection_hold,_context_terrain_card,_hud_scale,_apply,_back]:
+			control.custom_minimum_size.y=42
+			control.add_theme_font_size_override("font_size",17)
+		return
 	_eyebrow.visible=not compact
 	_stack.add_theme_constant_override("separation",2 if compact else 7)
 	_rows.add_theme_constant_override("v_separation",1 if compact else 4)
