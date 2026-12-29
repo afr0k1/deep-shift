@@ -3157,7 +3157,8 @@ func set_construction_hint(reason: String, allowed := false) -> void:
 func _refresh_hint() -> void:
 	if not is_instance_valid(_hint):
 		return
-	_hint.text = _tool_hint_text if _preview_reason.is_empty() else _preview_reason
+	var caption:=_tool_hint_text if _preview_reason.is_empty() else _preview_reason
+	_hint.text = TouchHelp.present(caption) if not _touch_keys.is_empty() else caption
 	_hint.add_theme_color_override("font_color",Color("#7db978") if _preview_reason.is_empty() or _preview_allowed else AMBER)
 
 

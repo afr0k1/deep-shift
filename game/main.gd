@@ -730,6 +730,10 @@ func _focus_last_crystal() -> void:
 
 func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_GO_BACK_REQUEST] or not is_node_ready() or not is_instance_valid(world) or not world.touch_enabled:return
+	# Back cancels an explicitly armed one-shot touch command first. Capture
+	# it before clearing contacts/mode, then preserve the existing modal
+	# priority. Backgrounding must still pause and save regardless of mode.
+	var touch_action_armed:bool=world.touch_mode!="tap"
 	world.cancel_touch()
 	world.touch_mode="tap"
 	_cancel_follow_hold()
@@ -748,6 +752,8 @@ func _notification(what: int) -> void:
 			else:_close_pause_menu()
 		elif hud.touch_camera_menu_open():hud._touch_camera_menu.get_popup().hide()
 		elif menu.visible and menu._page!="home":menu._back_from_page()
+		elif world.visible and touch_action_armed:
+			hud.set_touch_actions("tap",world.view_mode!="top",world.crew_box_enabled and not paused and not sim.failed and not sim.finished)
 		elif world.visible:
 			var back:=InputEventKey.new()
 			back.keycode=KEY_ESCAPE
